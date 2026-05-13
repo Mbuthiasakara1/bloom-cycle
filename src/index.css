@@ -1,0 +1,46 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,300&family=DM+Serif+Display:ital@0;1&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background-color: #FFF8F9;
+}
+body {
+  font-family: 'DM Sans', sans-serif;
+  background-color: #FFF8F9;
+  font-size: 16px;
+}
+
+/* Increase base font sizes globally */
+p, span, li, a, button, input, textarea, select {
+  font-size: 15px;
+}
+
+/* Tailwind text-xs override — was 12px now 13px */
+.text-xs {
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+}
+
+/* Tailwind text-sm override — was 14px now 15px */
+.text-sm {
+  font-size: 15px !important;
+  line-height: 1.7 !important;
+}
+
+/* Tailwind text-base override — was 16px now 17px */
+.text-base {
+  font-size: 17px !important;
+  line-height: 1.75 !important;
+}

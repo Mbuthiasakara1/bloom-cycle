@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BloomCycle</string>
+    <string name="title_activity_main">BloomCycle</string>
+    <string name="package_name">com.bloomcycle.app</string>
+    <string name="custom_url_scheme">com.bloomcycle.app</string>
+</resources>
