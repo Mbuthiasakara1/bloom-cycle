@@ -13,6 +13,7 @@ class User(db.Model):
 
     # Relationships
     cycle_data      = db.relationship('CycleData',     backref='user', lazy=True, uselist=False)
+    period_logs     = db.relationship('PeriodLog',     backref='user', lazy=True)
     journal_entries = db.relationship('JournalEntry',  backref='user', lazy=True)
     schedule_items  = db.relationship('ScheduleItem',  backref='user', lazy=True)
     chat_messages   = db.relationship('ChatMessage',   backref='user', lazy=True)
