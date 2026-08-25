@@ -1,442 +1,451 @@
 import { useState, useEffect } from 'react'
-import { getFromStorage } from '../utils/storage'
-import { phases } from '../data/phases'
+import { Plus, X, Clock, Check } from 'lucide-react'
+import { getFromStorage, saveToStorage } from '../utils/storage'
 
-const getSchedule = (phase) => {
-  const isHard = phase === 'follicular' || phase === 'ovulation'
-  const isSoft = phase === 'menstrual' || phase === 'luteal'
+const CATEGORIES = ['Morning', 'Movement', 'Work', 'Personal', 'Evening']
 
-  return [
-    {
-      time: '5:00 AM',
-      title: 'Wake Up + Stretch',
-      duration: 60,
-      emoji: '🌅',
-      extras: isHard
-        ? ['Full body stretch — hold each position', 'Drink water before anything else']
-        : ['5 minutes of deep breathing', 'Set a gentle intention for the day', 'Drink a full glass of warm water'],
-    },
-    {
-      time: '6:00 AM',
-      title: 'Commute to Gym',
-      duration: 30,
-      emoji: '🚗',
-      extras: isHard
-        ? ['Mental prep — visualize your workout', 'Hype playlist on the way']
-        : ['Play calming music on the way', 'Arrive with no pressure on yourself'],
-    },
-    {
-      time: '6:30 AM',
-      title: isHard ? 'Gym — Go Hard' : 'Gym — Mindful Movement',
-      duration: 150,
-      emoji: '🏋️',
-      extras: isHard
-        ? ['Warm up properly then go all out', 'Track your reps — beat last week', 'High intensity intervals']
-        : ['Start with 5 mins breathwork before lifting', 'Lighter weights, mindful movement', 'Hydrate more than usual today'],
-    },
-    {
-      time: '9:00 AM',
-      title: 'Back Home — Recovery',
-      duration: 30,
-      emoji: '🚿',
-      extras: isHard
-        ? ['High protein breakfast to refuel', 'Coffee or tea and a quiet moment']
-        : ['Eat a warm balanced meal — no skipping', 'Quick journal — how does your body feel?'],
-    },
-    {
-      time: '9:30 AM',
-      title: 'Career Lockdown Begins',
-      duration: 210,
-      emoji: '💻',
-      extras: isHard
-        ? ['Set your most ambitious goal for this session', 'Phone on silent — full focus mode']
-        : ['Write your top 3 tasks before starting', 'Slow progress is still progress', 'Breathing break every hour'],
-    },
-    {
-      time: '1:00 PM',
-      title: 'Lunch Break',
-      duration: 60,
-      emoji: '🥗',
-      extras: isHard
-        ? ['Balanced meal — protein, greens, carbs', 'Get outside for at least 10 minutes']
-        : ['Warm herbal tea — chamomile or ginger', 'Mid-day journal check in', 'Short walk outside'],
-    },
-    {
-      time: '2:00 PM',
-      title: 'Career Lockdown Continues',
-      duration: 120,
-      emoji: '💻',
-      extras: isHard
-        ? ['Good time for calls and collaborations', 'Creative work and problem solving']
-        : ['Stick to your task list — do not overcommit', 'Easier tasks — admin and emails'],
-    },
-    {
-      time: '4:00 PM',
-      title: 'Career Lockdown Ends',
-      duration: 30,
-      emoji: '✅',
-      extras: ["Write tomorrow's top 3 priorities", 'Turn off work notifications', 'Step away from your desk completely'],
-    },
-    {
-      time: '4:30 PM',
-      title: isHard ? 'Evening Run' : 'Evening Walk',
-      duration: 45,
-      emoji: isHard ? '🏃' : '🚶',
-      extras: isHard
-        ? ['Hype playlist — make it count', 'Track your pace if you want to push']
-        : ['Play something calming', 'Notice 5 things around you — stay present'],
-    },
-    {
-      time: '5:30 PM',
-      title: 'Rest + Wind Down',
-      duration: 210,
-      emoji: '🌿',
-      extras: isHard
-        ? ['Cook or order something good', 'Rest and enjoy your evening fully']
-        : ['Cook a warm nourishing meal', 'Journal your feelings', 'Dim the lights as evening comes'],
-    },
-    {
-      time: '9:00 PM',
-      title: 'Night Meditation',
-      duration: 20,
-      emoji: '🧘',
-      extras: isHard
-        ? ['Guided meditation — 10 to 20 mins', 'Gratitude — name 3 things from today']
-        : ['Body scan meditation tonight', 'End with one self compassion affirmation'],
-    },
-    {
-      time: '9:30 PM',
-      title: 'Night Stretch',
-      duration: 20,
-      emoji: '🌙',
-      extras: isHard
-        ? ['Focus on hips, shoulders and spine', 'Deep slow breathing throughout']
-        : ['Yin yoga poses — hold each for 2 minutes', 'Be extra tender with yourself tonight'],
-    },
-    {
-      time: '10:00 PM',
-      title: 'Lights Out',
-      duration: 0,
-      emoji: '😴',
-      extras: ['Phone on do not disturb', 'Keep the room cool and dark'],
-    },
-  ]
+const DEFAULT_HABITS = ['Water', 'Supplements', 'Movement', 'Journal']
+
+const PHASE_COLORS = {
+  menstrual:  { primary: '#E8365D', bg: '#FFF0F3', soft: '#FFE4EC' },
+  follicular: { primary: '#388E3C', bg: '#F0F7F0', soft: '#E8F5E9' },
+  ovulation:  { primary: '#E07B2E', bg: '#FFF5EE', soft: '#FFF3E0' },
+  luteal:     { primary: '#7B3FA0', bg: '#F5F0FA', soft: '#EDE0F5' },
+}
+
+const getPhaseFromStorage = () => {
+  const savedDate     = getFromStorage('bloomcycle_period_start')
+  const savedDuration = getFromStorage('bloomcycle_period_duration') || 4
+  const savedLength   = getFromStorage('bloomcycle_cycle_length') || 28
+  if (!savedDate) return 'follicular'
+  const start    = new Date(savedDate)
+  const today    = new Date()
+  today.setHours(0, 0, 0, 0)
+  start.setHours(0, 0, 0, 0)
+  const diffDays     = Math.floor((today - start) / (1000 * 60 * 60 * 24))
+  const day          = (diffDays % Number(savedLength)) + 1
+  const ovulationDay = Math.round(Number(savedLength) / 2)
+  if (day <= Number(savedDuration))       return 'menstrual'
+  if (day < ovulationDay - 1)             return 'follicular'
+  if (day <= ovulationDay + 1)            return 'ovulation'
+  return 'luteal'
+}
+
+const formatDisplayTime = (time24) => {
+  if (!time24) return ''
+  const [h, m]  = time24.split(':')
+  const hour    = parseInt(h)
+  const ampm    = hour >= 12 ? 'PM' : 'AM'
+  const display = hour > 12 ? hour - 12 : hour === 0 ? 12 : hour
+  return { time: `${display}:${m}`, ampm }
+}
+
+const getTodayKey = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 }
 
 export default function Schedule() {
-  const [currentPhase, setCurrentPhase] = useState('follicular')
-  const [cycleDay, setCycleDay] = useState(null)
-  const [completedItems, setCompletedItems] = useState(() => {
-  const saved = localStorage.getItem('bloomcycle_completed_schedule')
-  return saved ? JSON.parse(saved) : []
-})
+  const [phase, setPhase]         = useState('follicular')
+  const [blocks, setBlocks]       = useState([])
+  const [habits, setHabits]       = useState([])
+  const [checkedHabits, setCheckedHabits] = useState({})
+  const [showForm, setShowForm]   = useState(false)
+  const [showHabitForm, setShowHabitForm] = useState(false)
+  const [newHabit, setNewHabit]   = useState('')
+  const [currentDate, setCurrentDate] = useState(new Date())
+  const [form, setForm]           = useState({
+    time: '', activity: '', category: 'Personal',
+  })
+  const [editingId, setEditingId] = useState(null)
 
   useEffect(() => {
-    const savedDate = getFromStorage('bloomcycle_period_start')
-    const savedDuration = getFromStorage('bloomcycle_period_duration') || 4
-    const savedLength = getFromStorage('bloomcycle_cycle_length') || 28
+    const p = getPhaseFromStorage()
+    setPhase(p)
 
-    if (savedDate) {
-      const start = new Date(savedDate)
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      start.setHours(0, 0, 0, 0)
-      const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24))
-      const day = (diffDays % Number(savedLength)) + 1
-      setCycleDay(day)
-      const ovulationDay = Math.round(Number(savedLength) / 2)
-      const ovulationEnd = ovulationDay + 1
-      let phase = 'luteal'
-      if (day <= Number(savedDuration)) phase = 'menstrual'
-      else if (day < ovulationDay - 1) phase = 'follicular'
-      else if (day <= ovulationEnd) phase = 'ovulation'
-      setCurrentPhase(phase)
-    }
+    const savedBlocks  = getFromStorage('bloomcycle_schedule_blocks') || []
+    const savedHabits  = getFromStorage('bloomcycle_habits') || DEFAULT_HABITS
+    const todayKey     = getTodayKey()
+    const savedChecked = getFromStorage(`bloomcycle_habits_checked_${todayKey}`) || {}
 
-    // Reset completed items every new day
-    const lastScheduleDate = localStorage.getItem('bloomcycle_schedule_date')
-    const todayString = new Date().toDateString()
-    if (lastScheduleDate !== todayString) {
-    localStorage.setItem('bloomcycle_schedule_date', todayString)
-    localStorage.removeItem('bloomcycle_completed_schedule')
-    setCompletedItems([])
-}
+    setBlocks(savedBlocks)
+    setHabits(savedHabits)
+    setCheckedHabits(savedChecked)
   }, [])
 
- const toggleComplete = (index) => {
-  setCompletedItems((prev) => {
-    const updated = prev.includes(index)
-      ? prev.filter((i) => i !== index)
-      : [...prev, index]
-    localStorage.setItem('bloomcycle_completed_schedule', JSON.stringify(updated))
-    return updated
-  })
-}
+  const colors = PHASE_COLORS[phase]
 
-  const phase = phases[currentPhase]
-  const schedule = getSchedule(currentPhase)
-  const isHard = currentPhase === 'follicular' || currentPhase === 'ovulation'
-  const completionPercent = Math.round((completedItems.length / schedule.length) * 100)
-
-  const todayFocus = {
-    menstrual: 'Today is about showing up gently. Go to the gym but be kind in there. Rest, nourish, and be compassionate with yourself all day.',
-    follicular: 'Today is for momentum. Push hard at the gym, lock in deep during your career block, and use your evening energy well.',
-    ovulation: 'Today you are at your peak. Go all out at the gym, lead and connect during work, and make the most of your high confidence.',
-    luteal: 'Today asks for balance. Show up to the gym with mindfulness, protect your energy during work, and give yourself extra care in the evening.',
+  const saveBlocks = (updated) => {
+    setBlocks(updated)
+    saveToStorage('bloomcycle_schedule_blocks', updated)
   }
 
-  const totalMinutes = schedule.reduce((sum, item) => sum + item.duration, 0)
+  const saveHabits = (updated) => {
+    setHabits(updated)
+    saveToStorage('bloomcycle_habits', updated)
+  }
+
+  const saveChecked = (updated) => {
+    setCheckedHabits(updated)
+    saveToStorage(`bloomcycle_habits_checked_${getTodayKey()}`, updated)
+  }
+
+  const toggleHabit = (habit) => {
+    const updated = { ...checkedHabits, [habit]: !checkedHabits[habit] }
+    saveChecked(updated)
+  }
+
+  const addHabit = () => {
+    if (!newHabit.trim()) return
+    const updated = [...habits, newHabit.trim()]
+    saveHabits(updated)
+    setNewHabit('')
+    setShowHabitForm(false)
+  }
+
+  const removeHabit = (habit) => {
+    const updated = habits.filter(h => h !== habit)
+    saveHabits(updated)
+    const newChecked = { ...checkedHabits }
+    delete newChecked[habit]
+    saveChecked(newChecked)
+  }
+
+  const addBlock = () => {
+    if (!form.time || !form.activity.trim()) return
+    if (editingId !== null) {
+      const updated = blocks.map(b =>
+        b.id === editingId ? { ...b, ...form } : b
+      )
+      saveBlocks(updated)
+      setEditingId(null)
+    } else {
+      const newBlock = {
+        id:       Date.now(),
+        time:     form.time,
+        activity: form.activity.trim(),
+        category: form.category,
+      }
+      const updated = [...blocks, newBlock].sort((a, b) =>
+        a.time.localeCompare(b.time)
+      )
+      saveBlocks(updated)
+    }
+    setForm({ time: '', activity: '', category: 'Personal' })
+    setShowForm(false)
+  }
+
+  const deleteBlock = (id) => {
+    saveBlocks(blocks.filter(b => b.id !== id))
+  }
+
+  const editBlock = (block) => {
+    setForm({ time: block.time, activity: block.activity, category: block.category })
+    setEditingId(block.id)
+    setShowForm(true)
+  }
+
+  const formatDate = (date) => {
+    return date.toLocaleDateString('en-US', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    })
+  }
+
+  const changeDay = (dir) => {
+    const d = new Date(currentDate)
+    d.setDate(d.getDate() + dir)
+    setCurrentDate(d)
+  }
+
+  const isToday = currentDate.toDateString() === new Date().toDateString()
 
   return (
-    <div
-      className="min-h-screen relative pb-20"
-        style={{
-    background: `linear-gradient(135deg, ${phase.bg} 0%, #F5EAFD 50%, ${phase.bg} 100%)`,
-    }}
-    >
-      {/* FLOATING GLASSMORPHIC NAV STRIP */}
-      <div
-        className="sticky top-0 z-30 px-6 md:px-16 py-3"
-        style={{
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          background: `${phase.color}15`,
-          borderBottom: `1px solid ${phase.color}30`,
-        }}
-      >
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest" style={{ color: phase.color }}>
-              Daily Schedule
-            </p>
-            <p className="text-sm font-semibold text-[#2D1F2E]">
-              {phase.emoji} {phase.name} {cycleDay ? `· Day ${cycleDay}` : ''}
-            </p>
-          </div>
+    <div className="min-h-screen pb-24" style={{ background: colors.bg, fontFamily: 'var(--font-sans)' }}>
 
-          {/* PROGRESS BAR */}
-          <div className="flex items-center gap-3">
-            <div className="w-40 h-2 rounded-full bg-white/40 overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${completionPercent}%`,
-                  background: `linear-gradient(90deg, ${phase.color}, #7B3FA0)`,
-                  boxShadow: `0 0 8px ${phase.color}80`,
-                }}
-              />
-            </div>
-            <span className="text-xs font-bold text-[#2D1F2E]">
-              {completionPercent}%
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-4xl mx-auto px-6 md:px-12 pt-12 pb-20">
-
-        {/* PAGE HEADER */}
-        <div className="mb-12">
-          <h1
-            className="font-serif mb-3"
-            style={{
-              fontSize: 'clamp(2.5rem, 6vw, 4rem)',
-              lineHeight: 1.1,
-              color: '#1A0F2E',
-              letterSpacing: '-1px',
-            }}
-          >
-            {isHard ? 'Today — Go Hard 💪' : 'Today — Go Gentle 🌙'}
-          </h1>
-          <p
-            className="text-base leading-relaxed max-w-xl"
-            style={{ color: 'rgba(45,31,46,0.65)', fontFamily: "'DM Sans', sans-serif" }}
-          >
-            {todayFocus[currentPhase]}
+      {/* DATE NAV */}
+      <div className="flex items-center justify-between px-5 py-4">
+        <button onClick={() => changeDay(-1)}
+          className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:opacity-70"
+          style={{ background: 'white', border: `0.5px solid ${colors.primary}30` }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div className="text-center">
+          <p className="text-xs font-medium uppercase tracking-widest mb-0.5"
+            style={{ color: colors.primary }}>
+            {isToday ? 'Today' : currentDate.toLocaleDateString('en-US', { weekday: 'long' })}
+          </p>
+          <p className="font-serif text-base" style={{ color: '#3D2025', fontWeight: 400 }}>
+            {currentDate.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}
           </p>
         </div>
+        <button onClick={() => changeDay(1)}
+          className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:opacity-70"
+          style={{ background: 'white', border: `0.5px solid ${colors.primary}30` }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth="2" strokeLinecap="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
 
-        {/* TIMELINE */}
-        <div className="relative flex gap-8">
-
-          {/* VERTICAL RAIL */}
-          <div className="relative flex flex-col items-center flex-shrink-0 pt-2">
-            <div
-              className="absolute top-0 bottom-0 w-px"
-              style={{ background: 'rgba(45,31,46,0.15)', left: '50%', transform: 'translateX(-50%)' }}
-            />
-            {schedule.map((_, index) => {
-              const isActive = !completedItems.includes(index) &&
-                (index === 0 || completedItems.includes(index - 1))
-              const isDone = completedItems.includes(index)
-
-              // Calculate top position proportionally
-              const minutesBefore = schedule
-                .slice(0, index)
-                .reduce((sum, item) => sum + Math.max(item.duration, 30), 0)
-              const totalWithMin = schedule.reduce((sum, item) => sum + Math.max(item.duration, 30), 0)
-              const topPercent = (minutesBefore / totalWithMin) * 100
-
-              return (
-                <div
-                  key={index}
-                  className="absolute z-10"
-                  style={{ top: `${topPercent}%`, transform: 'translateY(-50%)' }}
-                >
-                  <div
-                    className="w-3 h-3 rounded-full border-2 border-white transition-all duration-300"
-                    style={{
-                      background: isDone ? phase.color : isActive ? phase.color : 'rgba(255,255,255,0.6)',
-                      boxShadow: isActive ? `0 0 12px ${phase.color}, 0 0 24px ${phase.color}50` : 'none',
-                      transform: isActive ? 'scale(1.4)' : 'scale(1)',
-                    }}
-                  />
-                </div>
-              )
-            })}
-          </div>
-
-          {/* CARDS COLUMN */}
-          <div className="flex-1 flex flex-col gap-4">
-            {schedule.map((item, index) => {
-              const isCompleted = completedItems.includes(index)
-              const isActive = !isCompleted && (index === 0 || completedItems.includes(index - 1))
-              const minHeight = Math.max(item.duration * 0.6, 80)
-
-              return (
-                <div
-                  key={index}
-                  className="relative rounded-3xl transition-all duration-300"
+      {/* HABITS */}
+      <div className="px-5 mb-5">
+        <p className="text-xs font-medium uppercase tracking-widest mb-3"
+          style={{ color: '#B09BA8', letterSpacing: '1.5px' }}>
+          Habits
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {habits.map((habit) => {
+            const checked = checkedHabits[habit]
+            return (
+              <div key={habit} className="flex items-center gap-1.5 group">
+                <button
+                  onClick={() => toggleHabit(habit)}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-full transition-all"
                   style={{
-                    minHeight: `${minHeight}px`,
-                    backdropFilter: 'blur(16px)',
-                    WebkitBackdropFilter: 'blur(16px)',
-                    background: isCompleted
-                      ? 'rgba(255,255,255,0.15)'
-                      : isActive
-                      ? 'rgba(255,255,255,0.55)'
-                      : 'rgba(255,255,255,0.35)',
-                    border: isActive
-                      ? `1px solid rgba(255,255,255,0.9)`
-                      : '1px solid rgba(255,255,255,0.6)',
-                    boxShadow: isActive
-                      ? `0 20px 50px rgba(0,0,0,0.08), 0 0 0 1px ${phase.color}20, inset 0 1px 0 rgba(255,255,255,0.8)`
-                      : '0 20px 50px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.6)',
-                    opacity: isCompleted ? 0.5 : 1,
-                  }}
-                >
-                  <div className="p-6">
-
-                    {/* TIME + TITLE ROW */}
-                    <div className="flex items-start justify-between gap-4 mb-3">
-                      <div className="flex items-start gap-3 flex-1">
-                        {/* CHECKBOX */}
-                        <button
-                          onClick={() => toggleComplete(index)}
-                          className="w-5 h-5 rounded flex items-center justify-center flex-shrink-0 mt-0.5 transition-all hover:scale-110"
-                          style={{
-                            background: isCompleted ? phase.color : 'rgba(255,255,255,0.6)',
-                            border: `2px solid ${isCompleted ? phase.color : 'rgba(45,31,46,0.2)'}`,
-                          }}
-                        >
-                          {isCompleted && (
-                            <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                              <path d="M2 5L4 7L8 3" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                          )}
-                        </button>
-
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 flex-wrap mb-1">
-                            <span className="text-base">{item.emoji}</span>
-                            <h3
-                              className={`font-semibold text-base ${isCompleted ? 'line-through opacity-50' : ''}`}
-                              style={{
-                                color: '#1A0F2E',
-                                fontFamily: "'DM Sans', sans-serif",
-                                letterSpacing: '-0.2px',
-                              }}
-                            >
-                              {item.title}
-                            </h3>
-                            {isActive && (
-                              <span
-                                className="text-xs font-bold px-2 py-0.5 rounded-full text-white"
-                                style={{
-                                  background: phase.color,
-                                  boxShadow: `0 2px 8px ${phase.color}60`,
-                                }}
-                              >
-                                Now
-                              </span>
-                            )}
-                          </div>
-
-                          {/* DURATION PILL */}
-                          {item.duration > 0 && (
-                            <span
-                              className="text-xs font-medium px-2.5 py-1 rounded-full inline-block mb-3"
-                              style={{
-                                background: 'rgba(255,255,255,0.5)',
-                                color: 'rgba(45,31,46,0.6)',
-                                border: '1px solid rgba(255,255,255,0.7)',
-                              }}
-                            >
-                              {item.duration >= 60
-                                ? `${Math.floor(item.duration / 60)}h${item.duration % 60 > 0 ? ` ${item.duration % 60}m` : ''}`
-                                : `${item.duration}m`}
-                            </span>
-                          )}
-
-                          {/* BULLET POINTS */}
-                          <ul className="flex flex-col gap-1.5">
-                            {item.extras.map((extra, i) => (
-                              <li
-                                key={i}
-                                className="flex items-start gap-2 text-sm"
-                                style={{ color: 'rgba(45,31,46,0.65)' }}
-                              >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
-                                  style={{ background: phase.color, opacity: 0.7 }}
-                                />
-                                {extra}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-
-                      {/* TIME STAMP */}
-                      <span
-                        className="text-xs font-bold flex-shrink-0"
-                        style={{
-                          color: 'rgba(45,31,46,0.4)',
-                          fontFamily: "'DM Sans', sans-serif",
-                          letterSpacing: '0.5px',
-                        }}
-                      >
-                        {item.time}
-                      </span>
-                    </div>
+                    background:   checked ? colors.soft : 'white',
+                    border:       `0.5px solid ${colors.primary}40`,
+                  }}>
+                  <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 transition-all"
+                    style={{
+                      background: checked ? colors.primary : 'transparent',
+                      border:     `1.5px solid ${colors.primary}`,
+                    }}>
+                    {checked && <Check size={9} color="white" strokeWidth={3} />}
                   </div>
+                  <span className="text-xs font-medium"
+                    style={{ color: checked ? colors.primary : '#5C3A3A' }}>
+                    {habit}
+                  </span>
+                </button>
+                <button
+                  onClick={() => removeHabit(habit)}
+                  className="opacity-0 group-hover:opacity-40 transition-all w-4 h-4 flex items-center justify-center"
+                  aria-label={`Remove ${habit} habit`}>
+                  <X size={10} color="#5C3A3A" />
+                </button>
+              </div>
+            )
+          })}
 
-                  {/* ACTIVE GLOW STRIP AT TOP OF CARD */}
-                  {isActive && (
-                    <div
-                      className="absolute top-0 left-6 right-6 h-0.5 rounded-full"
-                      style={{
-                        background: `linear-gradient(90deg, transparent, ${phase.color}, transparent)`,
-                        boxShadow: `0 0 8px ${phase.color}`,
-                      }}
-                    />
-                  )}
-                </div>
-              )
-            })}
-          </div>
+          {/* Add habit */}
+          {showHabitForm ? (
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={newHabit}
+                onChange={e => setNewHabit(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addHabit()}
+                placeholder="Habit name"
+                className="px-3 py-1.5 rounded-full text-xs outline-none"
+                style={{
+                  border:     `1px solid ${colors.primary}`,
+                  background: 'white',
+                  color:      '#3D2025',
+                  width:      '100px',
+                }}
+              />
+              <button onClick={addHabit}
+                className="text-xs font-medium px-3 py-1.5 rounded-full"
+                style={{ background: colors.primary, color: 'white' }}>
+                Add
+              </button>
+              <button onClick={() => { setShowHabitForm(false); setNewHabit('') }}
+                className="text-xs px-3 py-1.5 rounded-full"
+                style={{ color: '#B09BA8', border: '0.5px solid #E8E0EF', background: 'white' }}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setShowHabitForm(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all hover:opacity-70"
+              style={{
+                border:     `0.5px dashed ${colors.primary}60`,
+                color:      colors.primary,
+                background: 'transparent',
+              }}>
+              <Plus size={11} />
+              Add habit
+            </button>
+          )}
         </div>
       </div>
+
+      {/* DIVIDER */}
+      <div className="mx-5 mb-5" style={{ height: '0.5px', background: `${colors.primary}15` }} />
+
+      {/* TIME BLOCKS */}
+      <div className="px-5">
+        {blocks.length === 0 && (
+          <div className="text-center py-12">
+            <p className="font-serif text-lg mb-2" style={{ color: '#B09BA8', fontWeight: 400, fontStyle: 'italic' }}>
+              Your day is yours.
+            </p>
+            <p className="text-sm" style={{ color: '#D4C5CC' }}>
+              Add your first time block below.
+            </p>
+          </div>
+        )}
+
+        <div className="relative">
+          {blocks.map((block, index) => {
+            const { time, ampm } = formatDisplayTime(block.time)
+            const isLast = index === blocks.length - 1
+            return (
+              <div key={block.id} className="flex gap-3.5 mb-5 items-start group">
+
+                {/* TIME */}
+                <div className="flex-shrink-0 w-12 text-right pt-1">
+                  <p className="text-xs leading-tight" style={{ color: '#B09BA8' }}>{time}</p>
+                  <p className="text-xs" style={{ color: '#D4C5CC', fontSize: '10px' }}>{ampm}</p>
+                </div>
+
+                {/* LINE + DOT */}
+                <div className="relative flex-shrink-0" style={{ width: '8px', paddingTop: '6px' }}>
+                  <div className="w-2 h-2 rounded-full absolute top-1.5" style={{ background: colors.primary, left: 0 }} />
+                  {!isLast && (
+                    <div className="absolute" style={{
+                      left: '3px', top: '14px', width: '1px',
+                      height: '56px', background: `${colors.primary}25`,
+                    }} />
+                  )}
+                </div>
+
+                {/* BLOCK CARD */}
+                <div className="flex-1">
+                  <button
+                    onClick={() => editBlock(block)}
+                    className="w-full text-left rounded-xl px-3.5 py-3 transition-all hover:shadow-sm"
+                    style={{
+                      background: 'white',
+                      border:     `0.5px solid ${colors.primary}20`,
+                    }}>
+                    <p className="text-sm font-medium mb-0.5" style={{ color: '#3D2025' }}>
+                      {block.activity}
+                    </p>
+                    <p className="text-xs" style={{ color: '#B09BA8' }}>
+                      {block.category}
+                    </p>
+                  </button>
+                </div>
+
+                {/* DELETE */}
+                <button
+                  onClick={() => deleteBlock(block.id)}
+                  className="opacity-0 group-hover:opacity-40 transition-all mt-1 w-7 h-7 flex items-center justify-center flex-shrink-0"
+                  aria-label="Delete block">
+                  <X size={14} color="#5C3A3A" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ADD BLOCK FORM */}
+      {showForm && (
+        <div className="mx-5 mb-5 rounded-2xl p-4"
+          style={{ background: 'white', border: `0.5px solid ${colors.primary}30` }}>
+          <p className="text-xs font-medium uppercase tracking-widest mb-3"
+            style={{ color: colors.primary, letterSpacing: '1.5px' }}>
+            {editingId !== null ? 'Edit block' : 'New time block'}
+          </p>
+
+          {/* TIME PICKER — native clock */}
+          <div className="flex gap-2.5 mb-3">
+            <div className="flex-1">
+              <p className="text-xs mb-1.5" style={{ color: '#B09BA8' }}>Time</p>
+              <div className="relative">
+                <Clock size={14} color={colors.primary}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="time"
+                  value={form.time}
+                  onChange={e => setForm({ ...form, time: e.target.value })}
+                  className="w-full pl-8 pr-3 py-2.5 rounded-xl text-sm outline-none"
+                  style={{
+                    border:     `0.5px solid ${colors.primary}40`,
+                    background: colors.bg,
+                    color:      '#3D2025',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex-1">
+              <p className="text-xs mb-1.5" style={{ color: '#B09BA8' }}>Category</p>
+              <select
+                value={form.category}
+                onChange={e => setForm({ ...form, category: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl text-sm outline-none appearance-none"
+                style={{
+                  border:     `0.5px solid ${colors.primary}40`,
+                  background: colors.bg,
+                  color:      '#3D2025',
+                }}>
+                {CATEGORIES.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* ACTIVITY */}
+          <div className="mb-4">
+            <p className="text-xs mb-1.5" style={{ color: '#B09BA8' }}>What are you doing?</p>
+            <input
+              type="text"
+              autoFocus
+              value={form.activity}
+              onChange={e => setForm({ ...form, activity: e.target.value })}
+              onKeyDown={e => e.key === 'Enter' && addBlock()}
+              placeholder="Gym, Deep work, Lunch, Rest..."
+              className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+              style={{
+                border:     `0.5px solid ${colors.primary}40`,
+                background: colors.bg,
+                color:      '#3D2025',
+              }}
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <button onClick={addBlock}
+              className="flex-1 py-2.5 rounded-full text-sm font-medium text-white transition-all hover:opacity-90"
+              style={{ background: '#3D2025' }}>
+              {editingId !== null ? 'Save changes' : 'Add block'}
+            </button>
+            <button onClick={() => {
+              setShowForm(false)
+              setEditingId(null)
+              setForm({ time: '', activity: '', category: 'Personal' })
+            }}
+              className="flex-1 py-2.5 rounded-full text-sm transition-all"
+              style={{
+                background: 'transparent',
+                color:      '#B09BA8',
+                border:     `0.5px solid ${colors.primary}30`,
+              }}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ADD BUTTON */}
+      {!showForm && (
+        <div className="px-5 text-center">
+          <button
+            onClick={() => setShowForm(true)}
+            className="flex items-center gap-2 mx-auto px-6 py-2.5 rounded-full text-sm transition-all hover:opacity-70"
+            style={{
+              border:     `0.5px dashed ${colors.primary}50`,
+              color:      colors.primary,
+              background: 'transparent',
+            }}>
+            <Plus size={14} />
+            Add time block
+          </button>
+        </div>
+      )}
     </div>
   )
 }
