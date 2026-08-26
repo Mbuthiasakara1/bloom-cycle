@@ -1,5 +1,6 @@
 
 import os
+import re
 import requests
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -7,6 +8,10 @@ from app.extensions import db
 from app.models.chat import ChatMessage
 from app.models.cycle import CycleData
 from app.models.user import User
+from dotenv import load_dotenv
+
+load_dotenv()
+print("GROQ KEY LOADED:", bool(os.getenv("GROQ_API_KEY")))
 
 ai_bp = Blueprint('ai', __name__)
 
@@ -147,9 +152,10 @@ def chat():
                 'Content-Type':  'application/json',
             },
             json={
-                'model':       'llama-3.3-70b-versatile',
+                'model':       'qwen/qwen3.6-27b',
                 'messages':    messages,
                 'temperature': 0.85,
+                'reasoning_effort': 'none',
                 'max_tokens':  300,
             },
             timeout=30,
@@ -161,6 +167,7 @@ def chat():
             raise Exception(result['error'].get('message', 'Groq error'))
 
         reply = result['choices'][0]['message']['content']
+        # reply = re.sub(r'<think>.*?</think|$>', '', reply, flags=re.DOTALL).strip()
 
     except Exception as e:
         print(f'Groq error: {e}')
