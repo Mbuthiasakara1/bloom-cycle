@@ -4,6 +4,9 @@ from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identi
 from flask_mail import Message
 from app.extensions import db, bcrypt, mail
 from app.models.user import User
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+import os
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -162,3 +165,83 @@ def change_password():
     db.session.commit()
 
     return jsonify({'message': 'Password updated successfully'}), 200
+
+# ─── GOOGLE AUTH ──────────────────────────────────────────────────────────────
+@auth_bp.route('/google', methods=['POST'])
+def google_auth():
+    """
+    Receives a Google ID token from the frontend.
+    Verifies it with Google, then either creates a new user
+    or logs in an existing one. Returns a JWT token.
+    """
+    data             = request.get_json()
+    google_token     = data.get('credential')
+    GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID')
+
+    if not google_token:
+        return jsonify({'error': 'Google token is required'}), 400
+
+    try:
+        # Verify the token with Google
+        idinfo = id_token.verify_oauth2_token(
+            google_token,
+            google_requests.Request(),
+            GOOGLE_CLIENT_ID,
+        )
+    except ValueError as e:
+        return jsonify({'error': 'Invalid Google token'}), 401
+
+    google_id = idinfo['sub']
+    email     = idinfo['email']
+    name      = idinfo.get('name', email.split('@')[0])
+
+    # Check if user already exists by google_id
+    user = User.query.filter_by(google_id=google_id).first()
+
+    if not user:
+        # Check if they registered with email before
+        user = User.query.filter_by(email=email).first()
+        if user:
+            # Link their Google account to existing account
+            user.google_id   = google_id
+            user.is_verified = True
+            db.session.commit()
+        else:
+            # Brand new user — create account
+            user = User(
+                name        = name,
+                email       = email,
+                google_id   = google_id,
+                is_verified = True,
+            )
+            db.session.add(user)
+            db.session.commit()
+
+            # Send welcome email
+            try:
+                msg = Message(
+                    subject   = 'Welcome to BloomCycle 🌸',
+                    sender    = current_app.config['MAIL_USERNAME'],
+                    recipients = [email],
+                )
+                msg.body = f'''Hello {name},
+
+Welcome to BloomCycle! Your account has been created with Google.
+
+BloomCycle is your personal PMDD wellness companion.
+
+You are not alone.
+
+With love,
+The BloomCycle Team 🌸'''
+                mail.send(msg)
+            except Exception as e:
+                print(f'Welcome email failed: {e}')
+
+    token = create_access_token(identity=str(user.id))
+
+    return jsonify({
+        'message': 'Login successful',
+        'token':   token,
+        'user':    user.to_dict(),
+    }), 200

@@ -1,799 +1,690 @@
-import { useState, useEffect } from 'react'
+
+import { useState, useEffect, useRef } from 'react'
 import { getFromStorage, saveToStorage } from '../utils/storage'
-import { phases } from '../data/phases'
-import { ChevronRight } from 'lucide-react'
+
+const PHASE_CONFIG = {
+  menstrual: {
+    color:       '#C4727A',
+    bg:          '#FAF5F2',
+    cardBg:      '#F5EEF0',
+    name:        'Menstrual Phase',
+    description: 'A time of rest, release and inward turning.',
+    prompt:      'What does your body need most from you today?',
+    greeting:    'Be gentle with yourself today.',
+  },
+  follicular: {
+    color:       '#7B9E6B',
+    bg:          '#F5FAF5',
+    cardBg:      '#EBF3EB',
+    name:        'Follicular Phase',
+    description: 'A time of new energy, ideas and becoming.',
+    prompt:      'How is your mind and body feeling today?',
+    greeting:    'Your energy is building.',
+  },
+  ovulation: {
+    color:       '#C49A6C',
+    bg:          '#FAF7F2',
+    cardBg:      '#F5EFE6',
+    name:        'Ovulation Phase',
+    description: 'A time of confidence, connection and peak energy.',
+    prompt:      'Where do you feel most alive and powerful today?',
+    greeting:    'You are in full bloom.',
+  },
+  luteal: {
+    color:       '#8B7BA8',
+    bg:          '#F7F5FA',
+    cardBg:      '#EDE8F5',
+    name:        'Luteal Phase',
+    description: 'A time of slowing down and turning inward.',
+    prompt:      'What feels heavy today and how can you hold yourself gently?',
+    greeting:    'You are allowed to slow down.',
+  },
+}
 
 const getPhaseFromStorage = () => {
-  const savedDate = getFromStorage('bloomcycle_period_start')
-  const savedDuration = getFromStorage('bloomcycle_period_duration') || 4
-  const savedLength = getFromStorage('bloomcycle_cycle_length') || 28
+  const savedDate     = getFromStorage('bloomcycle_period_start')
+  const savedDuration = parseInt(getFromStorage('bloomcycle_period_duration') || 4)
+  const savedLength   = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
   if (!savedDate) return 'follicular'
   const start = new Date(savedDate)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   start.setHours(0, 0, 0, 0)
-  const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24))
-  const day = (diffDays % Number(savedLength)) + 1
-  const ovulationDay = Math.round(Number(savedLength) / 2)
-  const ovulationEnd = ovulationDay + 1
-  if (day <= Number(savedDuration)) return 'menstrual'
-  if (day < ovulationDay - 1) return 'follicular'
-  if (day <= ovulationEnd) return 'ovulation'
+  const diffDays     = Math.floor((today - start) / (1000 * 60 * 60 * 24))
+  const day          = (diffDays % savedLength) + 1
+  const ovulationDay = Math.round(savedLength / 2)
+  if (day <= savedDuration)    return 'menstrual'
+  if (day < ovulationDay - 1)  return 'follicular'
+  if (day <= ovulationDay + 1) return 'ovulation'
   return 'luteal'
 }
 
-const getCycleDayFromStorage = () => {
-  const savedDate = getFromStorage('bloomcycle_period_start')
-  const savedLength = getFromStorage('bloomcycle_cycle_length') || 28
+const getCycleDay = () => {
+  const savedDate   = getFromStorage('bloomcycle_period_start')
+  const savedLength = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
   if (!savedDate) return null
   const start = new Date(savedDate)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   start.setHours(0, 0, 0, 0)
   const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24))
-  return (diffDays % Number(savedLength)) + 1
+  return (diffDays % savedLength) + 1
 }
 
-const bodySymptoms = [
-  'Energized', 'Clear-minded', 'Motivated', 'Calm',
-  'Bloated', 'Tender', 'Anxious', 'Irritable', 'Cramps', 'Tense',
-]
-
-const moods = ['Great', 'Okay', 'Meh', 'Low']
-
-const moodColors = {
-  Great: { bg: '#E8F5E9', color: '#388E3C', border: '#388E3C' },
-  Okay: { bg: '#FFF3E0', color: '#E07B2E', border: '#E07B2E' },
-  Meh: { bg: '#EDE0F5', color: '#7B3FA0', border: '#7B3FA0' },
-  Low: { bg: '#FFE4EC', color: '#E8365D', border: '#E8365D' },
+const getGreeting = () => {
+  const h = new Date().getHours()
+  if (h < 12) return 'Good morning'
+  if (h < 17) return 'Good afternoon'
+  return 'Good evening'
 }
 
-const checkIns = [
-  { key: 'morning', label: 'Morning', time: '5:00 AM' },
-  { key: 'lunch', label: 'Lunch', time: '1:00 PM' },
-  { key: 'evening', label: 'Evening', time: '9:00 PM' },
-]
-
-const phasePrompts = {
-  menstrual: {
-    morning: 'What does your body need most from you today?',
-    lunch: 'How are you honouring your need for rest so far?',
-    evening: 'What can you release before you sleep tonight?',
-  },
-  follicular: {
-    morning: 'What are you most excited to start or pursue today?',
-    lunch: 'What has felt most energizing so far today?',
-    evening: 'What progress are you proud of from today?',
-  },
-  ovulation: {
-    morning: 'Where do you feel most confident and powerful today?',
-    lunch: 'How have you shown up fully for yourself today?',
-    evening: 'What connection or moment made today meaningful?',
-  },
-  luteal: {
-    morning: 'What feels heavy today and how can you be gentle with yourself?',
-    lunch: 'What do you need right now that you have not given yourself yet?',
-    evening: 'What felt hard today and what got you through it?',
-  },
-}
-
-const starterLines = {
-  menstrual: {
-    morning: 'Today my body is asking for...\nI am allowing myself to...\nOne thing I release today is...',
-    lunch: 'So far today I have been gentle by...\nWhat I still need is...\nI am grateful for...',
-    evening: 'Today was hard because...\nWhat helped me through it was...\nBefore I sleep I release...',
-  },
-  follicular: {
-    morning: 'Today felt easier when...\nI noticed my energy shift when...\nRight now I need...',
-    lunch: 'What energized me most today was...\nI am proud that I...\nThis afternoon I want to...',
-    evening: 'Today I started...\nI surprised myself by...\nTomorrow I want to continue...',
-  },
-  ovulation: {
-    morning: 'Today I feel powerful because...\nI want to connect with...\nMy intention today is...',
-    lunch: 'I showed up for myself today by...\nI felt most alive when...\nI want to say yes to...',
-    evening: 'Today was meaningful because...\nI connected with...\nI am proud of...',
-  },
-  luteal: {
-    morning: 'Today feels heavy because...\nI will be gentle with myself by...\nWhat I truly need today is...',
-    lunch: 'So far today has been...\nWhat I need right now is...\nOne small act of care I can do is...',
-    evening: 'Today was hard because...\nWhat got me through was...\nI want to tell myself...',
-  },
-}
-
-const promptPacks = [
-  { key: 'reflection', label: 'Reflection', desc: 'Who am I becoming?', phases: ['all'] },
-  { key: 'mindfulness', label: 'Mindfulness', desc: 'Ground yourself now', phases: ['all'] },
-  { key: 'self-compassion', label: 'Self-compassion', desc: 'Be gentle with you', phases: ['luteal', 'menstrual'] },
-  { key: 'creativity', label: 'Creativity', desc: 'What wants to emerge?', phases: ['follicular', 'ovulation'] },
-  { key: 'body', label: 'Body & health', desc: 'Listen within', phases: ['all'] },
-  { key: 'career', label: 'Career & focus', desc: 'Work with your energy', phases: ['follicular', 'ovulation'] },
-  { key: 'relationships', label: 'Relationships', desc: 'How do I show up?', phases: ['all'] },
-  { key: 'hard-days', label: 'Hard days', desc: 'For when it is heavy', phases: ['luteal', 'menstrual'] },
-  { key: 'gratitude', label: 'Gratitude', desc: 'What is still good?', phases: ['all'] },
-]
-
-const packPrompts = {
-  reflection: [
-    'What decision most shaped who I am today?',
-    'What does happiness mean to me right now?',
-    'What am I holding onto that no longer serves me?',
-    'What am I proud of accomplishing this year?',
-    'What can I forgive myself for?',
-    'How do I handle failure?',
-    'How do I define success for myself?',
-    'How do I want to grow in the next year?',
-    'What recurring thought have I noticed lately?',
-    'What brings me a sense of peace?',
-  ],
-  mindfulness: [
-    'How am I feeling right now, honestly?',
-    'What am I noticing in my body right now?',
-    'What is my breath like in this moment?',
-    'Where is my body holding tension?',
-    'What thoughts am I observing right now?',
-    'What emotions are present that I have not named?',
-    'What can I let go of today?',
-    'What small action brings me into the present moment?',
-    'What does silence offer me right now?',
-    'What am I grateful for in this exact moment?',
-  ],
-  'self-compassion': [
-    'What would I say to a friend feeling what I feel right now?',
-    'What do I need to hear today that no one is saying?',
-    'What am I being too hard on myself about?',
-    'How can I show myself kindness in the next hour?',
-    'What is one thing I am doing well that I keep ignoring?',
-    'What would it mean to fully accept where I am today?',
-    'What part of myself needs the most gentleness right now?',
-    'What pressure can I release from myself today?',
-    'What does resting without guilt look like for me?',
-    'What do I deserve that I am not giving myself?',
-  ],
-  creativity: [
-    'What idea keeps coming back to me?',
-    'What would I create if I knew it could not fail?',
-    'What does my most alive self look like?',
-    'What have I been curious about lately?',
-    'What would I do with one completely free day?',
-    'What story am I telling myself that I want to rewrite?',
-    'What does my gut say about the decision I have been avoiding?',
-    'What new thing do I want to try this cycle?',
-    'Where do I feel most creative?',
-    'What would I start if I stopped waiting to feel ready?',
-  ],
-  body: [
-    'What is my body asking for that I have been ignoring?',
-    'How have I been nourishing myself this week?',
-    'What movement feels good to my body right now?',
-    'Where do I feel most at home in my body?',
-    'What does my body do well that I never thank it for?',
-    'How has my energy shifted this cycle?',
-    'What does rest feel like in my body?',
-    'What physical sensation am I noticing today?',
-    'How can I honour my body today?',
-    'What does my body need that I keep putting off?',
-  ],
-  career: [
-    'What am I building that excites me?',
-    'What work feels most aligned with who I am?',
-    'What would I do differently in my career if fear was gone?',
-    'What have I accomplished this week that I have not acknowledged?',
-    'What is one thing I can do today to move forward?',
-    'What drains my energy at work and what fills it?',
-    'What does success look like for me this month?',
-    'What skill do I want to develop next?',
-    'What boundary do I need to set to protect my focus?',
-    'What would my most productive self do today?',
-  ],
-  relationships: [
-    'Who in my life makes me feel most seen?',
-    'What relationship needs more of my attention right now?',
-    'How has PMDD affected how I show up for the people I love?',
-    'What do I need from my relationships that I have not asked for?',
-    'Who do I need to forgive, including myself?',
-    'How can I show love to someone today?',
-    'What boundary do I need to set in a relationship?',
-    'How do I want to be remembered by the people I love?',
-    'What relationship pattern do I want to change?',
-    'Who deserves a message from me today?',
-  ],
-  'hard-days': [
-    'What is the heaviest thing I am carrying right now?',
-    'What would help me get through just this hour?',
-    'What is one small thing I can do to care for myself right now?',
-    'What am I feeling that I have not let myself name?',
-    'This feeling is temporary. What will I do when it passes?',
-    'Who can I reach out to today?',
-    'What has helped me through hard days before?',
-    'What do I need to hear right now?',
-    'What would I tell myself if I were watching from outside?',
-    'What is still good, even in this moment?',
-  ],
-  gratitude: [
-    'What moment from today am I grateful for?',
-    'Who made my life easier this week?',
-    'What about my body am I grateful for today?',
-    'What small pleasure did I experience today?',
-    'What challenge am I grateful for because of what it taught me?',
-    'What about my cycle phase am I finding beauty in?',
-    'What do I take for granted that I want to appreciate more?',
-    'What opportunity am I grateful to have?',
-    'What about my home or space am I grateful for?',
-    'What is one thing that went right today?',
-  ],
+const getTimeLabel = () => {
+  const h = new Date().getHours()
+  if (h < 12) return 'morning'
+  if (h < 17) return 'afternoon'
+  return 'evening'
 }
 
 const getTodayKey = () => new Date().toISOString().split('T')[0]
 
+const FONT_SIZES = {
+  S: { size: '14px', lineHeight: '28px', label: 'S' },
+  M: { size: '16px', lineHeight: '32px', label: 'M' },
+  L: { size: '20px', lineHeight: '40px', label: 'L' },
+}
+
 export default function Journal() {
-  const [currentPhase, setCurrentPhase] = useState('follicular')
-  const [cycleDay, setCycleDay] = useState(null)
-  const [activeCheckIn, setActiveCheckIn] = useState('morning')
-  const [savedSections, setSavedSections] = useState({ morning: false, lunch: false, evening: false })
-  const [entries, setEntries] = useState({
-    morning: { mood: '', symptoms: [], note: '' },
-    lunch: { mood: '', symptoms: [], note: '' },
-    evening: { mood: '', symptoms: [], note: '' },
-  })
-  const [moodHistory, setMoodHistory] = useState([])
-  const [recentEntries, setRecentEntries] = useState([])
-  const [activePack, setActivePack] = useState(null)
-  const [activePrompt, setActivePrompt] = useState(null)
-  const [promptNote, setPromptNote] = useState('')
-  const [promptSaved, setPromptSaved] = useState(false)
+  const [phase, setPhase]             = useState('follicular')
+  const [cycleDay, setCycleDay]       = useState(null)
+  const [cycleLength, setCycleLength] = useState(28)
+  const [note, setNote]               = useState('')
+  const [fontKey, setFontKey]         = useState('M')
+  const [wordCount, setWordCount]     = useState(0)
+  const [saved, setSaved]             = useState(false)
+  const [saving, setSaving]           = useState(false)
+  const [lastSaved, setLastSaved]     = useState(null)
+  const [showPhaseDetail, setShowPhaseDetail] = useState(false)
+  const textareaRef = useRef(null)
+  const linesRef    = useRef(null)
+  const name        = getFromStorage('bloomcycle_name') || 'Beautiful'
+
+  const countWords = (text) =>
+    text.trim() === '' ? 0 : text.trim().split(/\s+/).length
 
   useEffect(() => {
-    const phase = getPhaseFromStorage()
-    const day = getCycleDayFromStorage()
-    setCurrentPhase(phase)
-    setCycleDay(day)
+    const p  = getPhaseFromStorage()
+    const d  = getCycleDay()
+    const cl = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
+    setPhase(p)
+    setCycleDay(d)
+    setCycleLength(cl)
 
-    const todayKey = getTodayKey()
+    const todayKey   = getTodayKey()
     const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
-
-    if (allEntries[todayKey]) {
-      setEntries(allEntries[todayKey].data)
-      setSavedSections(allEntries[todayKey].saved || { morning: false, lunch: false, evening: false })
-      const saved = allEntries[todayKey].saved || {}
-      if (saved.morning && !saved.lunch) setActiveCheckIn('lunch')
-      else if (saved.lunch && !saved.evening) setActiveCheckIn('evening')
-      else if (saved.evening) setActiveCheckIn('evening')
+    const todayEntry = allEntries[todayKey]
+    if (todayEntry) {
+      setNote(todayEntry.note || '')
+      setFontKey(todayEntry.font_size || 'M')
+      setLastSaved(todayEntry.updated_at)
+      setWordCount(countWords(todayEntry.note || ''))
     }
-
-    // Mood history last 7 days
-    const savedDate = getFromStorage('bloomcycle_period_start')
-    const savedDuration = getFromStorage('bloomcycle_period_duration') || 4
-    const savedLength = getFromStorage('bloomcycle_cycle_length') || 28
-    const history = []
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      const key = d.toISOString().split('T')[0]
-      const entry = allEntries[key]
-      let entryPhase = 'follicular'
-      if (savedDate) {
-        const start = new Date(savedDate)
-        const target = new Date(key)
-        start.setHours(0, 0, 0, 0)
-        target.setHours(0, 0, 0, 0)
-        const diff = Math.floor((target - start) / (1000 * 60 * 60 * 24))
-        const dy = ((diff % Number(savedLength)) + Number(savedLength)) % Number(savedLength) + 1
-        const ovDay = Math.round(Number(savedLength) / 2)
-        if (dy <= Number(savedDuration)) entryPhase = 'menstrual'
-        else if (dy < ovDay - 1) entryPhase = 'follicular'
-        else if (dy <= ovDay + 1) entryPhase = 'ovulation'
-        else entryPhase = 'luteal'
-      }
-      const mood = entry?.data?.evening?.mood || entry?.data?.lunch?.mood || entry?.data?.morning?.mood || null
-      history.push({
-        label: i === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' }),
-        mood,
-        phase: entryPhase,
-        isToday: i === 0,
-      })
-    }
-    setMoodHistory(history)
-
-    // Recent entries
-    const past = []
-    for (let i = 1; i <= 5; i++) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      const key = d.toISOString().split('T')[0]
-      const entry = allEntries[key]
-      if (entry) {
-        past.push({
-          date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          phase: entry.phase || 'follicular',
-          cycleDay: entry.cycleDay,
-          mood: entry.data?.evening?.mood || entry.data?.lunch?.mood || entry.data?.morning?.mood,
-          note: entry.data?.evening?.note || entry.data?.lunch?.note || entry.data?.morning?.note,
-          symptoms: [
-            ...(entry.data?.morning?.symptoms || []),
-            ...(entry.data?.lunch?.symptoms || []),
-            ...(entry.data?.evening?.symptoms || []),
-          ].filter((v, i, a) => a.indexOf(v) === i).slice(0, 3),
-        })
-      }
-    }
-    setRecentEntries(past)
   }, [])
 
-  const phase = phases[currentPhase]
-  const completedCount = Object.values(savedSections).filter(Boolean).length
+  useEffect(() => {
+    drawLines()
+  }, [fontKey, note])
 
-  const updateEntry = (section, field, value) => {
-    setEntries((prev) => ({ ...prev, [section]: { ...prev[section], [field]: value } }))
+  const config = PHASE_CONFIG[phase]
+
+  const handleNoteChange = (e) => {
+    const val = e.target.value
+    setNote(val)
+    setWordCount(countWords(val))
+    setSaved(false)
+    autoResize()
   }
 
-  const toggleSymptom = (section, symptom) => {
-    setEntries((prev) => {
-      const current = prev[section].symptoms
-      const updated = current.includes(symptom)
-        ? current.filter((s) => s !== symptom)
-        : [...current, symptom]
-      return { ...prev, [section]: { ...prev[section], symptoms: updated } }
-    })
+  const autoResize = () => {
+    if (!textareaRef.current) return
+    textareaRef.current.style.height = 'auto'
+    textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px'
+    drawLines()
   }
 
-  const saveSection = (section) => {
-    const todayKey = getTodayKey()
-    const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
-    const newSaved = { ...savedSections, [section]: true }
-    allEntries[todayKey] = { date: todayKey, phase: currentPhase, cycleDay, data: entries, saved: newSaved }
-    saveToStorage('bloomcycle_journal_entries', allEntries)
-    setSavedSections(newSaved)
-    if (section === 'morning') setActiveCheckIn('lunch')
-    else if (section === 'lunch') setActiveCheckIn('evening')
-  }
-
-  const skipSection = (section) => {
-    if (section === 'morning') setActiveCheckIn('lunch')
-    else if (section === 'lunch') setActiveCheckIn('evening')
-  }
-
-  const savePromptEntry = () => {
-    if (!promptNote.trim()) return
-    const todayKey = getTodayKey()
-    const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
-    if (!allEntries[todayKey]) {
-      allEntries[todayKey] = { date: todayKey, phase: currentPhase, cycleDay, data: entries, saved: savedSections }
+  const drawLines = () => {
+    if (!linesRef.current || !textareaRef.current) return
+    const lh = parseInt(FONT_SIZES[fontKey].lineHeight)
+    const h  = Math.max(textareaRef.current.scrollHeight, 320) + 80
+    let html = ''
+    for (let i = lh; i < h; i += lh) {
+      html += `<div style="position:absolute;left:0;right:0;top:${i}px;height:0.5px;background:${config.color}18;"></div>`
     }
-    allEntries[todayKey].promptEntries = allEntries[todayKey].promptEntries || []
-    allEntries[todayKey].promptEntries.push({
-      pack: activePack,
-      prompt: activePrompt,
-      note: promptNote,
-      time: new Date().toISOString(),
-    })
-    saveToStorage('bloomcycle_journal_entries', allEntries)
-    setPromptSaved(true)
-    setTimeout(() => {
-      setActivePack(null)
-      setActivePrompt(null)
-      setPromptNote('')
-      setPromptSaved(false)
-    }, 1500)
+    linesRef.current.innerHTML = html
   }
 
-  const recommendedPack = currentPhase === 'luteal' || currentPhase === 'menstrual'
-    ? 'self-compassion'
-    : 'creativity'
+  const saveEntry = async () => {
+    if (!note.trim()) return
+    setSaving(true)
+
+    const todayKey   = getTodayKey()
+    const now        = new Date().toISOString()
+    const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
+
+    allEntries[todayKey] = {
+      date:       todayKey,
+      note:       note,
+      font_size:  fontKey,
+      phase:      phase,
+      cycle_day:  cycleDay,
+      updated_at: now,
+    }
+
+    saveToStorage('bloomcycle_journal_entries', allEntries)
+    setLastSaved(now)
+    setSaved(true)
+    setSaving(false)
+  }
+
+  const cycleFont = () => {
+    const keys = Object.keys(FONT_SIZES)
+    const idx  = keys.indexOf(fontKey)
+    setFontKey(keys[(idx + 1) % keys.length])
+  }
+
+  const formatSaved = (iso) => {
+    if (!iso) return null
+    const d = new Date(iso)
+    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  }
 
   return (
-    <div className="min-h-screen" style={{ background: '#FFF8F9' }}>
+    <>
+      <div className="min-h-screen" style={{ background: config.bg, fontFamily: "'DM Sans', sans-serif" }}>
 
-      {/* TOP BAR */}
-      <div className="px-6 md:px-12 py-4 flex items-center justify-between" style={{ background: '#1A0F2E' }}>
-        <div className="flex items-center gap-5">
-          <p className="text-sm text-white font-medium">
-            {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-          <div className="w-px h-4" style={{ background: 'rgba(255,255,255,0.2)' }} />
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full" style={{ background: phase.color }} />
-            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.55)' }}>
-              {phase.name} {cycleDay ? `· Day ${cycleDay}` : ''}
-            </p>
-          </div>
-        </div>
-        <p className="text-xs font-semibold" style={{ color: 'rgba(255,255,255,0.4)', letterSpacing: '2px' }}>
-          CHECK-INS {completedCount}/3
-        </p>
-      </div>
-
-      {/* PROMPT PACK OPEN STATE */}
-      {activePack && (
-        <div className="fixed inset-0 z-50 flex" style={{ background: 'rgba(0,0,0,0.5)' }}>
-          <div className="ml-auto w-full max-w-2xl bg-white h-full overflow-y-auto">
-            <div className="px-8 py-6 flex items-center justify-between" style={{ borderBottom: `1px solid ${phase.color}20` }}>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: phase.color }}>
-                  {promptPacks.find(p => p.key === activePack)?.label}
-                </p>
-                <h2 className="font-serif text-2xl text-[#1A0F2E]" style={{ fontWeight: 400 }}>
-                  {promptPacks.find(p => p.key === activePack)?.desc}
-                </h2>
-              </div>
-              <button onClick={() => { setActivePack(null); setActivePrompt(null); setPromptNote('') }}
-                className="text-sm text-[#A68AB0] hover:text-[#1A0F2E] transition-all">
-                Close ×
-              </button>
+        {/* ── TOP BAR ── */}
+        <div
+          className="flex items-center justify-between px-5 pt-5 pb-3"
+          style={{ position: 'sticky', top: 0, background: config.bg, zIndex: 20 }}>
+          <div className="flex items-center gap-3">
+            <div
+              className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+              style={{ background: 'rgba(255,255,255,0.7)', border: `0.5px solid ${config.color}25` }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke={config.color} strokeWidth="2" strokeLinecap="round">
+                <path d="M19 12H5M12 5l-7 7 7 7"/>
+              </svg>
             </div>
-
-            {!activePrompt ? (
-              <div className="px-8 py-6">
-                <p className="text-xs text-[#A68AB0] mb-5">Pick a prompt to write about</p>
-                <div className="flex flex-col gap-0">
-                  {(packPrompts[activePack] || []).map((prompt, i) => (
-                    <button
-                      key={i}
-                      onClick={() => setActivePrompt(prompt)}
-                      className="flex items-center justify-between py-4 text-left transition-all hover:bg-[#FFF8F9] px-2 rounded-xl"
-                      style={{ borderBottom: i < packPrompts[activePack].length - 1 ? `1px solid ${phase.color}15` : 'none' }}
-                    >
-                      <p className="text-sm text-[#2D1F2E] leading-relaxed pr-4">{prompt}</p>
-                      <ChevronRight size={16} style={{ color: phase.color, flexShrink: 0 }} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="px-8 py-6">
-                <button onClick={() => setActivePrompt(null)}
-                  className="text-xs text-[#A68AB0] mb-5 hover:text-[#1A0F2E] transition-all flex items-center gap-1">
-                  ← Back to prompts
-                </button>
-                <p className="font-serif text-xl text-[#1A0F2E] italic mb-6 leading-relaxed" style={{ fontWeight: 400 }}>
-                  "{activePrompt}"
-                </p>
-                <textarea
-                  value={promptNote}
-                  onChange={(e) => setPromptNote(e.target.value)}
-                  placeholder="Write freely here..."
-                  rows={8}
-                  className="w-full px-4 py-3 rounded-2xl text-sm leading-relaxed resize-none focus:outline-none mb-4"
-                  style={{ border: `2px solid ${phase.color}30`, background: '#FFF8F9' }}
-                  onFocus={(e) => e.target.style.borderColor = phase.color}
-                  onBlur={(e) => e.target.style.borderColor = `${phase.color}30`}
-                />
-                <p className="text-xs text-[#A68AB0] mb-5">No pressure. Just a few words are enough.</p>
-                {promptSaved ? (
-                  <div className="py-3 px-6 rounded-2xl text-sm font-semibold text-center" style={{ background: `${phase.color}15`, color: phase.color }}>
-                    Saved ✓
-                  </div>
-                ) : (
-                  <div className="flex gap-3">
-                    <button onClick={savePromptEntry}
-                      className="px-6 py-3 rounded-2xl text-white text-sm font-semibold transition-all hover:opacity-90"
-                      style={{ background: `linear-gradient(135deg, ${phase.color}, #7B3FA0)` }}>
-                      Save entry
-                    </button>
-                    <button onClick={() => { setActivePrompt(null); setPromptNote('') }}
-                      className="px-6 py-3 rounded-2xl text-sm font-semibold transition-all"
-                      style={{ background: `${phase.color}10`, color: phase.color }}>
-                      Skip
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MAIN LAYOUT */}
-      <div className="flex min-h-screen">
-
-        {/* LEFT SIDEBAR */}
-        <div className="hidden md:flex flex-col w-72 flex-shrink-0 border-r px-6 py-8 gap-8"
-          style={{ borderColor: `${phase.color}20`, background: 'white' }}>
-
-          {/* PHASE */}
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: phase.color }}>
-              {phase.name}
-            </p>
-            <p className="font-serif text-xl text-[#1A0F2E] mb-1" style={{ fontWeight: 400 }}>
-              Day {cycleDay || '—'}
-            </p>
-            <p className="text-xs text-[#A68AB0] leading-relaxed">{phase.description}</p>
-          </div>
-
-          <div style={{ height: '1px', background: `${phase.color}20` }} />
-
-          {/* 7 DAY MOOD */}
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest mb-4" style={{ color: phase.color }}>
-              Last 7 days
-            </p>
-            <div className="flex flex-col gap-2">
-              {moodHistory.map(({ label, mood, phase: entryPhase, isToday }, i) => {
-                const ep = phases[entryPhase]
-                const moodCol = mood ? moodColors[mood] : null
-                return (
-                  <div key={i} className="flex items-center gap-3">
-                    <p className="text-xs font-medium w-10 flex-shrink-0"
-                      style={{ color: isToday ? phase.color : '#A68AB0' }}>
-                      {label}
-                    </p>
-                    <div className="flex-1 h-1 rounded-full overflow-hidden" style={{ background: `${ep.color}20` }}>
-                      {mood && (
-                        <div className="h-full rounded-full" style={{
-                          width: mood === 'Great' ? '100%' : mood === 'Okay' ? '70%' : mood === 'Meh' ? '40%' : '15%',
-                          background: ep.color,
-                        }} />
-                      )}
-                    </div>
-                    {mood ? (
-                      <div className="px-2 py-0.5 rounded-full text-center flex-shrink-0"
-                        style={{ background: moodCol?.bg, minWidth: '44px' }}>
-                        <p className="text-xs font-semibold" style={{ color: moodCol?.color }}>{mood}</p>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-[#D1B8DC] flex-shrink-0" style={{ minWidth: '44px' }}>—</p>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-            {moodHistory.filter(d => d.mood).length >= 3 && (
-              <p className="text-xs text-[#A68AB0] mt-4 italic leading-relaxed"
-                style={{ borderTop: `1px solid ${phase.color}15`, paddingTop: '12px' }}>
-                {currentPhase === 'follicular' || currentPhase === 'ovulation'
-                  ? 'Your mood lifted when your phase shifted.'
-                  : 'The hard days are part of the cycle. They pass.'}
-              </p>
-            )}
-          </div>
-
-          <div style={{ height: '1px', background: `${phase.color}20` }} />
-
-          {/* RECENT ENTRIES */}
-          {recentEntries.length > 0 && (
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest mb-4" style={{ color: phase.color }}>
-                Recent entries
+              <p style={{ fontSize: '11px', color: config.color, fontWeight: 500,
+                letterSpacing: '1.5px', textTransform: 'uppercase', margin: 0 }}>
+                {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
               </p>
-              <div className="flex flex-col gap-0">
-                {recentEntries.map((entry, i) => {
-                  const ep = phases[entry.phase] || phase
-                  const mc = entry.mood ? moodColors[entry.mood] : null
-                  return (
-                    <div key={i} className="py-3" style={{ borderBottom: i < recentEntries.length - 1 ? `1px solid ${phase.color}10` : 'none' }}>
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2">
-                          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: ep.color }} />
-                          <p className="text-xs font-semibold text-[#1A0F2E]">
-                            {entry.date} · Day {entry.cycleDay}
-                          </p>
-                        </div>
-                        {entry.mood && (
-                          <div className="px-2 py-0.5 rounded-full" style={{ background: mc?.bg }}>
-                            <p className="text-xs font-semibold" style={{ color: mc?.color }}>{entry.mood}</p>
-                          </div>
-                        )}
-                      </div>
-                      {entry.symptoms.length > 0 && (
-                        <p className="text-xs text-[#A68AB0] pl-3.5 mb-0.5">{entry.symptoms.join(' · ')}</p>
-                      )}
-                      {entry.note && (
-                        <p className="text-xs text-[#A68AB0] pl-3.5 italic leading-relaxed line-clamp-1">"{entry.note}"</p>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={saveEntry}
+            disabled={!note.trim() || saving}
+            style={{
+              background:    note.trim() ? '#2D1A1E' : 'rgba(0,0,0,0.08)',
+              color:         note.trim() ? 'white' : '#B09BA8',
+              border:        'none',
+              borderRadius:  '50px',
+              padding:       '8px 22px',
+              fontSize:      '13px',
+              fontWeight:    500,
+              cursor:        note.trim() ? 'pointer' : 'not-allowed',
+              transition:    'all 0.2s',
+              letterSpacing: '0.3px',
+            }}>
+            {saving ? 'Saving...' : saved ? 'Saved ✓' : 'Save'}
+          </button>
+        </div>
+
+        {/* ── GREETING ── */}
+        <div className="px-5 pt-3 pb-4" style={{ position: 'relative', overflow: 'hidden' }}>
+
+          {/* Watercolor botanical — top right */}
+          <div style={{
+            position:      'absolute',
+            right:         '-10px',
+            top:           '-10px',
+            width:         '140px',
+            opacity:       0.18,
+            pointerEvents: 'none',
+          }}>
+            <svg viewBox="0 0 140 160" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%' }}>
+              <ellipse cx="70" cy="60" rx="50" ry="50" fill={config.color} opacity="0.4"/>
+              <path d="M70 10 C55 25 45 50 52 75 C58 98 70 115 70 130"
+                stroke={config.color} strokeWidth="1.5" fill="none"/>
+              <path d="M70 10 C85 25 95 50 88 75 C82 98 70 115 70 130"
+                stroke={config.color} strokeWidth="1.5" fill="none"/>
+              <path d="M52 40 C59 32 65 27 70 25" stroke={config.color} strokeWidth="1" fill="none" opacity="0.6"/>
+              <path d="M88 40 C81 32 75 27 70 25" stroke={config.color} strokeWidth="1" fill="none" opacity="0.6"/>
+              <path d="M48 62 C57 52 65 47 70 45" stroke={config.color} strokeWidth="1" fill="none" opacity="0.5"/>
+              <path d="M92 62 C83 52 75 47 70 45" stroke={config.color} strokeWidth="1" fill="none" opacity="0.5"/>
+              <circle cx="55" cy="20" r="3" fill={config.color} opacity="0.5"/>
+              <circle cx="85" cy="14" r="2" fill={config.color} opacity="0.4"/>
+              <circle cx="45" cy="38" r="1.5" fill={config.color} opacity="0.3"/>
+              <circle cx="100" cy="30" r="2" fill={config.color} opacity="0.35"/>
+            </svg>
+          </div>
+
+          <p style={{ fontSize: '13px', color: '#B09BA8', margin: '0 0 6px', fontWeight: 400 }}>
+            {config.greeting}
+          </p>
+          <h1 style={{
+            fontFamily: 'Georgia, serif',
+            fontSize:   '30px',
+            color:      '#2D1A1E',
+            margin:     '0 0 2px',
+            fontWeight: 400,
+            lineHeight: 1.2,
+          }}>
+            {getGreeting()},
+          </h1>
+          <h1 style={{
+            fontFamily: 'Georgia, serif',
+            fontSize:   '32px',
+            color:      config.color,
+            margin:     '0 0 12px',
+            fontWeight: 400,
+            lineHeight: 1.2,
+            fontStyle:  'italic',
+          }}>
+            {name}
+          </h1>
+          <p style={{
+            fontSize:      '10px',
+            color:         '#B09BA8',
+            letterSpacing: '2px',
+            textTransform: 'uppercase',
+            margin:        0,
+          }}>
+            Let's check in with you.
+          </p>
+        </div>
+
+        {/* ── PHASE CARD ── */}
+        <div className="px-5 mb-5">
+          <div
+            onClick={() => setShowPhaseDetail(!showPhaseDetail)}
+            className="flex items-center gap-0 rounded-2xl overflow-hidden cursor-pointer"
+            style={{
+              border:    `0.5px solid ${config.color}25`,
+              boxShadow: '0 1px 8px rgba(0,0,0,0.04)',
+            }}>
+
+            {/* Left panel — botanical illustration */}
+            <div
+              className="flex items-center justify-center"
+              style={{
+                width:      '110px',
+                minHeight:  '90px',
+                background: config.cardBg,
+                flexShrink: 0,
+                padding:    '16px',
+              }}>
+              <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg" style={{ width: '64px', height: '64px' }}>
+                <circle cx="40" cy="40" r="30" fill="none"
+                  stroke={config.color} strokeWidth="0.6" strokeDasharray="2.5 2.5" opacity="0.5"/>
+                {/* Cycle dot position */}
+                {cycleDay && (
+                  <circle
+                    cx={40 + 30 * Math.cos((cycleDay / cycleLength) * 2 * Math.PI - Math.PI / 2)}
+                    cy={40 + 30 * Math.sin((cycleDay / cycleLength) * 2 * Math.PI - Math.PI / 2)}
+                    r="4.5"
+                    fill={config.color}
+                    opacity="0.85"
+                  />
+                )}
+                {/* Botanical stem */}
+                <path d="M40 65 C40 65 28 55 25 42 C22 30 32 18 40 14"
+                  stroke={config.color} strokeWidth="1.2" fill="none" opacity="0.6"/>
+                <path d="M40 65 C40 65 52 55 55 42 C58 30 48 18 40 14"
+                  stroke={config.color} strokeWidth="1.2" fill="none" opacity="0.6"/>
+                <path d="M30 34 C34 28 38 25 40 23" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.5"/>
+                <path d="M50 34 C46 28 42 25 40 23" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.5"/>
+                <path d="M27 47 C33 40 38 37 40 36" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.4"/>
+                <path d="M53 47 C47 40 42 37 40 36" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.4"/>
+              </svg>
+            </div>
+
+            {/* Right panel — phase info */}
+            <div
+              className="flex-1"
+              style={{
+                background: 'white',
+                padding:    '14px 16px',
+              }}>
+              <p style={{
+                fontSize:      '9px',
+                color:         config.color,
+                fontWeight:    600,
+                letterSpacing: '2px',
+                textTransform: 'uppercase',
+                margin:        '0 0 5px',
+              }}>
+                Your current phase
+              </p>
+              <p style={{
+                fontFamily: 'Georgia, serif',
+                fontSize:   '17px',
+                color:      '#2D1A1E',
+                fontWeight: 400,
+                margin:     '0 0 3px',
+              }}>
+                {config.name}
+              </p>
+              <p style={{ fontSize: '12px', color: config.color, fontWeight: 500, margin: '0 0 6px' }}>
+                Day {cycleDay || '—'} of {cycleLength}
+              </p>
+              <p style={{ fontSize: '12px', color: '#8C7880', margin: 0, lineHeight: 1.5 }}>
+                {config.description}
+              </p>
+            </div>
+
+            <div style={{ padding: '0 14px', color: config.color, opacity: 0.5 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke={config.color} strokeWidth="2" strokeLinecap="round">
+                <path d={showPhaseDetail ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'}/>
+              </svg>
+            </div>
+          </div>
+
+          {/* Phase detail drawer */}
+          {showPhaseDetail && (
+            <div
+              className="rounded-b-2xl px-5 py-4"
+              style={{
+                background: 'white',
+                border:     `0.5px solid ${config.color}20`,
+                borderTop:  'none',
+                marginTop:  '-2px',
+              }}>
+              <p style={{ fontSize: '12px', color: '#8C7880', lineHeight: 1.7, margin: 0 }}>
+                {phase === 'menstrual' && 'Estrogen and progesterone are at their lowest. Your body is doing important work. Rest is productive. Be as soft with yourself as you would with someone you love deeply.'}
+                {phase === 'follicular' && 'Estrogen is rising. Your brain fog is lifting. This is your window for starting new things, making plans, learning and creating. Your mind is sharp and ready.'}
+                {phase === 'ovulation' && 'Estrogen peaks and testosterone surges. You are at your most magnetic, articulate and energetic. Use this window for your most important conversations and creative work.'}
+                {phase === 'luteal' && 'Progesterone rises then both hormones drop. If you have PMDD this is when symptoms intensify. Your body needs more — more rest, more nourishment, more compassion. You are not broken. You are cycling.'}
+              </p>
             </div>
           )}
         </div>
 
-        {/* MAIN CONTENT */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="max-w-2xl px-6 md:px-12 py-10">
+        {/* ── JOURNAL CARD ── */}
+        <div className="px-5 mb-5">
+          <div
+            className="rounded-2xl overflow-hidden"
+            style={{
+              background: 'white',
+              border:     `0.5px solid ${config.color}20`,
+              boxShadow:  '0 2px 16px rgba(0,0,0,0.04)',
+              position:   'relative',
+            }}>
 
-            {/* CHECK-IN SECTION */}
-            {checkIns.map(({ key, label, time }) => {
-              const isSaved = savedSections[key]
-              const isActive = activeCheckIn === key && !isSaved
-              const isLocked = !isSaved && activeCheckIn !== key
-              const entry = entries[key]
-              const prompt = phasePrompts[currentPhase]?.[key]
-              const starter = starterLines[currentPhase]?.[key]
+            {/* Card header */}
+            <div
+              className="flex items-center justify-between"
+              style={{
+                padding:      '14px 18px 12px',
+                borderBottom: `0.5px solid ${config.color}12`,
+              }}>
+              <div className="flex items-center gap-2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke={config.color} strokeWidth="2" strokeLinecap="round">
+                  {getTimeLabel() === 'morning'
+                    ? <><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></>
+                    : getTimeLabel() === 'afternoon'
+                    ? <><path d="M17 12h5M2 12h5M12 2v5M12 17v5"/><circle cx="12" cy="12" r="4"/></>
+                    : <><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></>
+                  }
+                </svg>
+                <span style={{
+                  fontSize:      '10px',
+                  color:         config.color,
+                  fontWeight:    600,
+                  letterSpacing: '2px',
+                  textTransform: 'uppercase',
+                }}>
+                  {getTimeLabel()} reflection
+                </span>
+              </div>
+              <span style={{
+                fontFamily: 'Georgia, serif',
+                fontSize:   '12px',
+                color:      '#C4B8BC',
+                fontStyle:  'italic',
+              }}>
+                {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })}
+              </span>
+            </div>
 
-              if (isSaved) {
-                return (
-                  <div key={key} className="mb-8 pb-8" style={{ borderBottom: `1px solid ${phase.color}15` }}>
-                    <div className="flex items-start gap-6">
-                      <div className="flex-shrink-0 pt-1">
-                        <p className="text-xs text-[#A68AB0]">{time}</p>
-                        <p className="text-sm font-semibold text-[#1A0F2E] mt-0.5">{label}</p>
-                        <div className="mt-2 px-2 py-0.5 rounded-full inline-block" style={{ background: phase.color }}>
-                          <p className="text-xs text-white font-semibold">Saved</p>
-                        </div>
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex gap-2 flex-wrap mb-3">
-                          {entry.mood && (
-                            <div className="px-3 py-1 rounded-full text-xs font-semibold"
-                              style={{ background: moodColors[entry.mood]?.bg, color: moodColors[entry.mood]?.color }}>
-                              {entry.mood}
-                            </div>
-                          )}
-                          {entry.symptoms.map(s => (
-                            <div key={s} className="px-3 py-1 rounded-full text-xs"
-                              style={{ background: `${phase.color}12`, color: phase.color }}>
-                              {s}
-                            </div>
-                          ))}
-                        </div>
-                        {entry.note && (
-                          <p className="text-sm text-[#6B4F72] italic leading-relaxed pl-3"
-                            style={{ borderLeft: `2px solid ${phase.color}` }}>
-                            "{entry.note}"
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              }
-
-              if (isLocked) {
-                return (
-                  <div key={key} className="mb-8 pb-8 opacity-30" style={{ borderBottom: `1px solid ${phase.color}15` }}>
-                    <div className="flex items-start gap-6">
-                      <div className="flex-shrink-0">
-                        <p className="text-xs text-[#A68AB0]">{time}</p>
-                        <p className="text-sm font-semibold text-[#1A0F2E] mt-0.5">{label}</p>
-                      </div>
-                      <p className="text-sm text-[#A68AB0] italic mt-0.5">{prompt}</p>
-                    </div>
-                  </div>
-                )
-              }
-
-              return (
-                <div key={key} className="mb-10">
-                  <div className="flex items-center gap-2 mb-4">
-                    <div className="w-2 h-2 rounded-full" style={{ background: phase.color }} />
-                    <p className="text-xs font-bold uppercase tracking-widest" style={{ color: phase.color }}>
-                      {label} · {time} · Now
-                    </p>
-                  </div>
-
-                  <h1 className="font-serif text-3xl md:text-4xl text-[#1A0F2E] mb-3" style={{ fontWeight: 400, letterSpacing: '-0.5px' }}>
-                    How are you feeling today?
-                  </h1>
-
-                  {prompt && (
-                    <p className="text-sm text-[#6B4F72] italic mb-7 leading-relaxed">
-                      {phase.emoji} {prompt}
-                    </p>
-                  )}
-
-                  {/* MOOD */}
-                  <div className="flex items-center gap-3 mb-5 flex-wrap">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#A68AB0] w-12 flex-shrink-0">Mood</p>
-                    {moods.map((mood) => (
-                      <button key={mood} onClick={() => updateEntry(key, 'mood', mood)}
-                        className="px-4 py-2 rounded-full text-sm font-semibold transition-all border-2"
-                        style={{
-                          borderColor: entry.mood === mood ? moodColors[mood].color : `${phase.color}20`,
-                          background: entry.mood === mood ? moodColors[mood].bg : 'white',
-                          color: entry.mood === mood ? moodColors[mood].color : '#A68AB0',
-                        }}>
-                        {mood}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* BODY */}
-                  <div className="flex items-start gap-3 mb-7 flex-wrap">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#A68AB0] w-12 flex-shrink-0 mt-2">Body</p>
-                    <div className="flex flex-wrap gap-2">
-                      {bodySymptoms.map((symptom) => {
-                        const selected = entry.symptoms.includes(symptom)
-                        return (
-                          <button key={symptom} onClick={() => toggleSymptom(key, symptom)}
-                            className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all border"
-                            style={{
-                              borderColor: selected ? phase.color : `${phase.color}25`,
-                              background: selected ? `${phase.color}12` : 'white',
-                              color: selected ? phase.color : '#A68AB0',
-                            }}>
-                            {symptom}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-
-                  {/* WRITE AREA */}
-                  <div className="mb-2">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#A68AB0] mb-3">Journal entry</p>
-                    <textarea
-                      value={entry.note}
-                      onChange={(e) => updateEntry(key, 'note', e.target.value)}
-                      placeholder={starter || 'Write freely here...'}
-                      rows={6}
-                      className="w-full px-4 py-4 rounded-2xl text-sm leading-relaxed resize-none focus:outline-none"
-                      style={{
-                        border: `1.5px solid ${phase.color}25`,
-                        background: '#FFF8F9',
-                        color: '#2D1F2E',
-                      }}
-                      onFocus={(e) => e.target.style.borderColor = phase.color}
-                      onBlur={(e) => e.target.style.borderColor = `${phase.color}25`}
-                    />
-                    <p className="text-xs text-[#A68AB0] mt-2">No pressure. Just a few words are enough.</p>
-                  </div>
-
-                  {/* ACTIONS */}
-                  <div className="flex gap-3 mt-5">
-                    <button onClick={() => saveSection(key)} disabled={!entry.mood}
-                      className="px-6 py-3 rounded-2xl text-white text-sm font-semibold transition-all hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed shadow-md"
-                      style={{ background: `linear-gradient(135deg, ${phase.color}, #7B3FA0)` }}>
-                      Save check-in
-                    </button>
-                    {key !== 'evening' && (
-                      <button onClick={() => skipSection(key)}
-                        className="px-6 py-3 rounded-2xl text-sm font-semibold transition-all"
-                        style={{ background: `${phase.color}10`, color: phase.color }}>
-                        Skip →
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-
-            {/* PROMPT PACKS */}
-            <div className="mt-4 pt-8" style={{ borderTop: `1px solid ${phase.color}20` }}>
-              <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: phase.color }}>
-                Go deeper · Prompt packs
+            {/* Prompt */}
+            <div style={{ padding: '18px 18px 8px' }}>
+              <h2 style={{
+                fontFamily: 'Georgia, serif',
+                fontSize:   '21px',
+                color:      '#2D1A1E',
+                fontWeight: 400,
+                lineHeight: 1.35,
+                margin:     '0 0 10px',
+              }}>
+                {config.prompt}
+              </h2>
+              <p style={{
+                fontSize:      '10px',
+                color:         '#B09BA8',
+                letterSpacing: '1.5px',
+                textTransform: 'uppercase',
+                margin:        '0 0 18px',
+                lineHeight:    1.6,
+              }}>
+                Write whatever is on your heart.<br/>
+                There are no right or wrong answers.
               </p>
-              <p className="text-sm text-[#A68AB0] mb-6 leading-relaxed">
-                Pick a theme and write freely. Saved to your journal with today's date and phase.
+            </div>
+
+            {/* Writing area */}
+            <div style={{ padding: '0 18px', position: 'relative' }}>
+              <div ref={linesRef} style={{ position: 'absolute', left: '18px', right: '18px', top: 0, pointerEvents: 'none', zIndex: 1 }}/>
+              <textarea
+                ref={textareaRef}
+                value={note}
+                onChange={handleNoteChange}
+                placeholder="Start writing..."
+                style={{
+                  width:      '100%',
+                  minHeight:  '260px',
+                  border:     'none',
+                  background: 'transparent',
+                  fontFamily: 'Georgia, serif',
+                  fontSize:   FONT_SIZES[fontKey].size,
+                  color:      '#2D1A1E',
+                  lineHeight: FONT_SIZES[fontKey].lineHeight,
+                  resize:     'none',
+                  outline:    'none',
+                  padding:    '4px 0 80px',
+                  boxSizing:  'border-box',
+                  position:   'relative',
+                  zIndex:     2,
+                  caretColor: config.color,
+                }}
+                onFocus={autoResize}
+              />
+
+              {/* Botanical leaf — bottom right inside card */}
+              <div style={{
+                position:      'absolute',
+                bottom:        '60px',
+                right:         0,
+                width:         '90px',
+                pointerEvents: 'none',
+                opacity:       0.1,
+                zIndex:        1,
+              }}>
+                <svg viewBox="0 0 90 130" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%' }}>
+                  <path d="M45 120 C45 120 18 95 16 65 C14 36 32 12 45 8 C58 12 76 36 74 65 C72 95 45 120 45 120Z"
+                    fill={config.color}/>
+                  <path d="M45 120 L45 8" stroke="white" strokeWidth="1.2" fill="none" opacity="0.4"/>
+                  <path d="M45 40 C36 47 28 56 24 67" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
+                  <path d="M45 62 C36 68 30 77 27 87" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
+                  <path d="M45 40 C54 47 62 56 66 67" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
+                  <path d="M45 62 C54 68 60 77 63 87" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── MEDITATION LINK ── */}
+        <div className="px-5 mb-5">
+          <a
+            href="https://youtu.be/p8fCtf1B268?si=_8e05r5B-N07kh51"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              display:        'flex',
+              alignItems:     'center',
+              gap:            '14px',
+              background:     'white',
+              borderRadius:   '16px',
+              padding:        '14px 18px',
+              border:         `0.5px solid ${config.color}20`,
+              textDecoration: 'none',
+              boxShadow:      '0 1px 8px rgba(0,0,0,0.03)',
+            }}
+          >
+            <div style={{
+              width:          '36px',
+              height:         '36px',
+              borderRadius:   '50%',
+              background:     config.cardBg,
+              display:        'flex',
+              alignItems:     'center',
+              justifyContent: 'center',
+              flexShrink:     0,
+            }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill={config.color}>
+                <path d="M5 3l14 9-14 9V3z"/>
+              </svg>
+            </div>
+            <div style={{ flex: 1 }}>
+              <p style={{ fontSize: '13px', fontWeight: 500, color: '#2D1A1E', margin: '0 0 2px' }}>
+                Guided meditations
               </p>
+              <p style={{ fontSize: '11px', color: '#B09BA8', margin: 0 }}>
+                Phase-aware playlist · Opens YouTube
+              </p>
+            </div>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+              stroke={config.color} strokeWidth="2" strokeLinecap="round" opacity="0.5">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </a>
+        </div>
 
-              {/* RECOMMENDED */}
-              <button onClick={() => setActivePack(recommendedPack)}
-                className="w-full text-left rounded-2xl p-5 mb-5 transition-all hover:opacity-90"
-                style={{ background: '#1A0F2E' }}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: phase.color }}>
-                      Recommended for {phase.name}
-                    </p>
-                    <p className="font-serif text-xl text-white mb-1" style={{ fontWeight: 400 }}>
-                      {promptPacks.find(p => p.key === recommendedPack)?.label}
-                    </p>
-                    <p className="text-sm" style={{ color: 'rgba(255,255,255,0.5)' }}>
-                      {promptPacks.find(p => p.key === recommendedPack)?.desc}
-                    </p>
-                  </div>
-                  <ChevronRight size={20} color="white" style={{ opacity: 0.5 }} />
-                </div>
-              </button>
+        <div style={{ height: '100px' }}/>
 
-              {/* PACK GRID */}
-              <div className="grid grid-cols-3 gap-px rounded-2xl overflow-hidden"
-                style={{ background: `${phase.color}20`, border: `1px solid ${phase.color}20` }}>
-                {promptPacks.filter(p => p.key !== recommendedPack).map((pack) => (
-                  <button key={pack.key} onClick={() => setActivePack(pack.key)}
-                    className="text-left p-4 transition-all hover:bg-[#FFF0F4]"
-                    style={{ background: 'white' }}>
-                    <p className="text-sm font-semibold text-[#1A0F2E] mb-0.5">{pack.label}</p>
-                    <p className="text-xs text-[#A68AB0]">{pack.desc}</p>
+        {/* ── BOTTOM BAR ── */}
+        <div style={{
+          position:   'fixed',
+          bottom:     0,
+          left:       '50%',
+          transform:  'translateX(-50%)',
+          width:      '100%',
+          maxWidth:   '768px',
+          background: config.bg,
+          borderTop:  `0.5px solid ${config.color}15`,
+          padding:    '12px 20px 24px',
+          boxSizing:  'border-box',
+          zIndex:     20,
+        }}>
+          <div className="flex items-center justify-between">
+
+            {/* Font size */}
+            <div className="flex items-center gap-3">
+              <span style={{
+                fontFamily: 'Georgia, serif',
+                fontSize:   '18px',
+                color:      '#2D1A1E',
+                fontWeight: 400,
+                cursor:     'pointer',
+              }}
+                onClick={cycleFont}>
+                Aa
+              </span>
+              <div className="flex gap-1.5">
+                {Object.keys(FONT_SIZES).map(key => (
+                  <button
+                    key={key}
+                    onClick={() => setFontKey(key)}
+                    style={{
+                      width:          '24px',
+                      height:         '24px',
+                      borderRadius:   '50%',
+                      border:         fontKey === key ? `1.5px solid ${config.color}` : `0.5px solid ${config.color}35`,
+                      background:     fontKey === key ? config.cardBg : 'transparent',
+                      display:        'flex',
+                      alignItems:     'center',
+                      justifyContent: 'center',
+                      cursor:         'pointer',
+                      transition:     'all 0.15s',
+                    }}>
+                    <span style={{
+                      fontSize:   '9px',
+                      color:      fontKey === key ? config.color : '#B09BA8',
+                      fontWeight: fontKey === key ? 600 : 400,
+                    }}>
+                      {key}
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
 
+            {/* Word count + saved time */}
+            <div className="text-center">
+              <p style={{
+                fontFamily: 'Georgia, serif',
+                fontSize:   '12px',
+                color:      '#C4B8BC',
+                fontStyle:  'italic',
+                margin:     0,
+              }}>
+                {wordCount > 0 ? `${wordCount} word${wordCount === 1 ? '' : 's'}` : ''}
+              </p>
+              {lastSaved && (
+                <p style={{ fontSize: '10px', color: '#D4C5CC', margin: '2px 0 0' }}>
+                  Saved {formatSaved(lastSaved)}
+                </p>
+              )}
+            </div>
+
+            {/* Save button */}
+            <button
+              onClick={saveEntry}
+              disabled={!note.trim() || saving}
+              style={{
+                background:    note.trim() ? '#2D1A1E' : 'rgba(0,0,0,0.06)',
+                color:         note.trim() ? 'white' : '#B09BA8',
+                border:        'none',
+                borderRadius:  '50px',
+                padding:       '9px 24px',
+                fontSize:      '13px',
+                fontWeight:    500,
+                cursor:        note.trim() ? 'pointer' : 'not-allowed',
+                letterSpacing: '0.3px',
+                transition:    'all 0.2s',
+              }}>
+              {saving ? 'Saving...' : saved ? 'Saved ✓' : 'Save'}
+            </button>
           </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
+
