@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Send, RotateCcw } from 'lucide-react'
 import { phases } from '../data/phases'
 import { getFromStorage } from '../utils/storage'
+import { aiAPI } from '../api/client'
 
 const getPhaseFromStorage = () => {
   const savedDate = getFromStorage('bloomcycle_period_start')
@@ -62,24 +63,46 @@ export default function AICompanion() {
   const name = getFromStorage('bloomcycle_name') || 'Beautiful'
 
   useEffect(() => {
-    const phase = getPhaseFromStorage()
-    const day = getCycleDayFromStorage()
-    const savedDuration = Number(getFromStorage('bloomcycle_period_duration') || 4)
-    const savedLength = Number(getFromStorage('bloomcycle_cycle_length') || 28)
-    setCurrentPhase(phase)
-    setCycleDay(day)
-    if (day) setNextPhaseInfo(getDaysUntilNextPhase(day, savedDuration, savedLength))
+  const p   = getPhaseFromStorage()
+  const day = getCycleDayFromStorage()
+  const savedDuration = Number(getFromStorage('bloomcycle_period_duration') || 4)
+  const savedLength   = Number(getFromStorage('bloomcycle_cycle_length') || 28)
+  setCurrentPhase(p)
+  setCycleDay(day)
+  if (day) setNextPhaseInfo(getDaysUntilNextPhase(day, savedDuration, savedLength))
 
-    // Welcome message
-    const phase_data = phases[phase]
-    const welcomes = {
-      menstrual: `Hello ${name}. You are in your menstrual phase today — Day ${day || ''}. Your body is doing important work right now. Be gentle with yourself. How are you feeling?`,
-      follicular: `Hello ${name}. You are in your follicular phase — Day ${day || ''}. Your energy is beginning to build and your mind is getting clearer. How are you feeling today?`,
-      ovulation: `Hello ${name}. You are in your ovulation phase — Day ${day || ''}. You are at your most energetic and confident right now. How are you showing up today?`,
-      luteal: `Hello ${name}. You are in your luteal phase — Day ${day || ''}. I know this can be a heavy time. I am here. How are you feeling right now?`,
+  const phase_data = phases[p]
+  const welcomes = {
+    menstrual:  `Hello ${name}. You are in your menstrual phase today — Day ${day || ''}. Your body is doing important work right now. Be gentle with yourself. How are you feeling?`,
+    follicular: `Hello ${name}. You are in your follicular phase — Day ${day || ''}. Your energy is beginning to build and your mind is getting clearer. How are you feeling today?`,
+    ovulation:  `Hello ${name}. You are in your ovulation phase — Day ${day || ''}. You are at your most energetic and confident right now. How are you showing up today?`,
+    luteal:     `Hello ${name}. You are in your luteal phase — Day ${day || ''}. I know this can be a heavy time. I am here. How are you feeling right now?`,
+  }
+
+  // Load chat history from Flask
+  const loadHistory = async () => {
+    try {
+      const data = await aiAPI.getHistory()
+      if (data.messages && data.messages.length > 0) {
+        const formatted = data.messages.map(m => ({
+          role: m.role,
+          text: m.content,
+          time: new Date(m.created_at).toLocaleTimeString('en-US', {
+            hour: 'numeric', minute: '2-digit'
+          })
+        }))
+        setMessages(formatted)
+      } else {
+        setMessages([{ role: 'bloom', text: welcomes[p], time: 'Just now' }])
+      }
+    } catch (err) {
+      // If history fails just show welcome message
+      setMessages([{ role: 'bloom', text: welcomes[p], time: 'Just now' }])
     }
-    setMessages([{ role: 'bloom', text: welcomes[phase], time: 'Just now' }])
-  }, [])
+  }
+
+  loadHistory()
+}, [])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -133,62 +156,29 @@ const sendMessage = async (text) => {
   setInput('')
   setLoading(true)
 
-  const now = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  const newMessages = [...messages, { role: 'user', text: userText, time: now }]
-  setMessages(newMessages)
+  const now = new Date().toLocaleTimeString('en-US', {
+    hour: 'numeric', minute: '2-digit'
+  })
+
+  setMessages(prev => [...prev, { role: 'user', text: userText, time: now }])
 
   try {
-    const apiKey = import.meta.env.VITE_GROQ_API_KEY
-
-    if (!apiKey) {
-      throw new Error('API key is missing. Check your .env file.')
-    }
-
-    const response = await fetch(
-      'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model:'llama-3.3-70b-versatile',
-          messages: [
-            {
-              role: 'system',
-              content: buildSystemPrompt(),
-            },
-            ...newMessages.slice(1).map((msg) => ({
-              role: msg.role === 'user' ? 'user' : 'assistant',
-              content: msg.text,
-            })),
-          ],
-          temperature: 0.85,
-          max_tokens: 300,
-        }),
-      }
-    )
-
-    const data = await response.json()
-    console.log('Groq response:', data)
-
-    if (data.error) {
-      throw new Error(data.error.message)
-    }
-
-    const reply = data?.choices?.[0]?.message?.content
-      || 'I am here with you. Can you tell me more?'
-
-    const replyTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    const data = await aiAPI.chat(userText)
+    const reply = data.reply || 'I am here with you. Can you tell me more?'
+    const replyTime = new Date().toLocaleTimeString('en-US', {
+      hour: 'numeric', minute: '2-digit'
+    })
     setMessages(prev => [...prev, { role: 'bloom', text: reply, time: replyTime }])
-
   } catch (err) {
-    console.error('Bloom error:', err.message)
+    const replyTime = new Date().toLocaleTimeString('en-US', {
+      hour: 'numeric', minute: '2-digit'
+    })
     setMessages(prev => [...prev, {
       role: 'bloom',
-      text: 'Something went wrong. Please try again.',
-      time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+      text: err.message?.includes('quota')
+        ? 'I need a moment to breathe. Please try again in a minute 🌸'
+        : 'Something went wrong on my end. Please try again.',
+      time: replyTime,
     }])
   }
 
@@ -196,17 +186,26 @@ const sendMessage = async (text) => {
   inputRef.current?.focus()
 }
 
-
-  const clearChat = () => {
-    const phase = phases[currentPhase]
-    const welcomes = {
-      menstrual: `Hello ${name}. Fresh start. You are still in your menstrual phase — be gentle. How can I support you?`,
-      follicular: `Hello ${name}. Fresh start. Your follicular energy is still here. What is on your mind?`,
-      ovulation: `Hello ${name}. Fresh start. Your ovulation confidence is still with you. What would you like to talk about?`,
-      luteal: `Hello ${name}. Fresh start. I am still here with you in your luteal phase. What do you need right now?`,
-    }
-    setMessages([{ role: 'bloom', text: welcomes[currentPhase], time: 'Just now' }])
+ const clearChat = async () => {
+  try {
+    await aiAPI.clearHistory()
+  } catch (err) {
+    console.error('Clear failed:', err)
   }
+
+  const welcomes = {
+    menstrual:  `Hello ${name}. Fresh start. You are still in your menstrual phase — be gentle. How can I support you?`,
+    follicular: `Hello ${name}. Fresh start. Your follicular energy is still here. What is on your mind?`,
+    ovulation:  `Hello ${name}. Fresh start. Your confidence is still with you. What would you like to talk about?`,
+    luteal:     `Hello ${name}. Fresh start. I am still here with you. What do you need right now?`,
+  }
+
+  setMessages([{
+    role: 'bloom',
+    text: welcomes[currentPhase],
+    time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  }])
+}
 
   const phase = phases[currentPhase]
 
@@ -440,7 +439,7 @@ const sendMessage = async (text) => {
             </div>
 
             <p className="text-xs text-center" style={{ color: '#A68AB0' }}>
-              Bloom is powered by Gemini AI · Not a substitute for professional help · Press Enter to send
+              Bloom is powered by Gemini ai · Not a substitute for professional help · Press Enter to send
             </p>
           </div>
         </div>

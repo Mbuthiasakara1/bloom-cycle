@@ -1,690 +1,868 @@
 
+
 import { useState, useEffect, useRef } from 'react'
-import { getFromStorage, saveToStorage } from '../utils/storage'
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Moon,
+  Sun,
+  Sunrise,
+  Save,
+  Play,
+  Sparkles,
+  Calendar as CalendarIcon,
+  X,
+} from 'lucide-react'
+import { getFromStorage } from '../utils/storage'
+import { cycleAPI, journalAPI } from '../api/client'
 
 const PHASE_CONFIG = {
   menstrual: {
-    color:       '#C4727A',
-    bg:          '#FAF5F2',
-    cardBg:      '#F5EEF0',
-    name:        'Menstrual Phase',
+    color: '#A95F68',   
+    bg: '#F7F1EF',       
+    cardBg: '#EEE1E2',
+    soft: '#E8D4D6',
+    name: 'Menstrual Phase',
+    shortName: 'Menstrual',
     description: 'A time of rest, release and inward turning.',
-    prompt:      'What does your body need most from you today?',
-    greeting:    'Be gentle with yourself today.',
+    prompt: 'What does your body need most from you today?',
+    greeting: 'Be gentle with yourself today.',
+    number: '01',
   },
+
   follicular: {
-    color:       '#7B9E6B',
-    bg:          '#F5FAF5',
-    cardBg:      '#EBF3EB',
-    name:        'Follicular Phase',
+    color: '#A95F68',   
+    bg: '#F7F1EF',       
+    cardBg: '#E4EBDD',
+    soft: '#D5E0CD',
+    name: 'Follicular Phase',
+    shortName: 'Follicular',
     description: 'A time of new energy, ideas and becoming.',
-    prompt:      'How is your mind and body feeling today?',
-    greeting:    'Your energy is building.',
+    prompt: 'How is your mind and body feeling today?',
+    greeting: 'Your energy is building.',
+    number: '02',
   },
+
   ovulation: {
-    color:       '#C49A6C',
-    bg:          '#FAF7F2',
-    cardBg:      '#F5EFE6',
-    name:        'Ovulation Phase',
+    color: '#A77B4C',   
+    bg: '#F7F3EC', 
+    cardBg: '#EDE2D1',
+    soft: '#E4D4BB',
+    name: 'Ovulation Phase',
+    shortName: 'Ovulation',
     description: 'A time of confidence, connection and peak energy.',
-    prompt:      'Where do you feel most alive and powerful today?',
-    greeting:    'You are in full bloom.',
+    prompt: 'Where do you feel most alive and powerful today?',
+    greeting: 'You are in full bloom.',
+    number: '03',
   },
+
   luteal: {
-    color:       '#8B7BA8',
-    bg:          '#F7F5FA',
-    cardBg:      '#EDE8F5',
-    name:        'Luteal Phase',
+    color: '#75658F',  
+    bg: '#F3F1F6',
+    cardBg: '#E5DFED',
+    soft: '#D7CEE2',
+    name: 'Luteal Phase',
+    shortName: 'Luteal',
     description: 'A time of slowing down and turning inward.',
-    prompt:      'What feels heavy today and how can you hold yourself gently?',
-    greeting:    'You are allowed to slow down.',
+    prompt: 'What feels heavy today and how can you hold yourself gently?',
+    greeting: 'You are allowed to slow down.',
+    number: '04',
   },
 }
 
-const getPhaseFromStorage = () => {
-  const savedDate     = getFromStorage('bloomcycle_period_start')
-  const savedDuration = parseInt(getFromStorage('bloomcycle_period_duration') || 4)
-  const savedLength   = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
-  if (!savedDate) return 'follicular'
-  const start = new Date(savedDate)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  start.setHours(0, 0, 0, 0)
-  const diffDays     = Math.floor((today - start) / (1000 * 60 * 60 * 24))
-  const day          = (diffDays % savedLength) + 1
-  const ovulationDay = Math.round(savedLength / 2)
-  if (day <= savedDuration)    return 'menstrual'
-  if (day < ovulationDay - 1)  return 'follicular'
-  if (day <= ovulationDay + 1) return 'ovulation'
-  return 'luteal'
-}
-
-const getCycleDay = () => {
-  const savedDate   = getFromStorage('bloomcycle_period_start')
-  const savedLength = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
-  if (!savedDate) return null
-  const start = new Date(savedDate)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  start.setHours(0, 0, 0, 0)
-  const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24))
-  return (diffDays % savedLength) + 1
+const FONT_SIZES = {
+  S: { size: '15px', lineHeight: '30px' },
+  M: { size: '17px', lineHeight: '34px' },
+  L: { size: '21px', lineHeight: '42px' },
 }
 
 const getGreeting = () => {
-  const h = new Date().getHours()
-  if (h < 12) return 'Good morning'
-  if (h < 17) return 'Good afternoon'
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
   return 'Good evening'
 }
 
 const getTimeLabel = () => {
-  const h = new Date().getHours()
-  if (h < 12) return 'morning'
-  if (h < 17) return 'afternoon'
+  const hour = new Date().getHours()
+  if (hour < 12) return 'morning'
+  if (hour < 17) return 'afternoon'
   return 'evening'
 }
 
 const getTodayKey = () => new Date().toISOString().split('T')[0]
 
-const FONT_SIZES = {
-  S: { size: '14px', lineHeight: '28px', label: 'S' },
-  M: { size: '16px', lineHeight: '32px', label: 'M' },
-  L: { size: '20px', lineHeight: '40px', label: 'L' },
+// ------------------------------------------------------------------
+// CALENDAR HELPERS
+// Builds a Sun-Sat grid of Date objects (or null for empty leading /
+// trailing cells) for a given month.
+// ------------------------------------------------------------------
+const buildMonthGrid = (year, month) => {
+  const firstOfMonth = new Date(year, month, 1)
+  const startWeekday = firstOfMonth.getDay() // 0 = Sunday
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+
+  const cells = []
+  for (let i = 0; i < startWeekday; i++) cells.push(null)
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d))
+  while (cells.length % 7 !== 0) cells.push(null)
+
+  const weeks = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+  return weeks
+}
+
+const toDateKey = (date) => {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 export default function Journal() {
-  const [phase, setPhase]             = useState('follicular')
-  const [cycleDay, setCycleDay]       = useState(null)
+  const [phase, setPhase] = useState('follicular')
+  const [cycleDay, setCycleDay] = useState(null)
   const [cycleLength, setCycleLength] = useState(28)
-  const [note, setNote]               = useState('')
-  const [fontKey, setFontKey]         = useState('M')
-  const [wordCount, setWordCount]     = useState(0)
-  const [saved, setSaved]             = useState(false)
-  const [saving, setSaving]           = useState(false)
-  const [lastSaved, setLastSaved]     = useState(null)
+
+  const [note, setNote] = useState('')
+  const [fontKey, setFontKey] = useState('M')
+  const [wordCount, setWordCount] = useState(0)
+
+  const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [lastSaved, setLastSaved] = useState(null)
+
   const [showPhaseDetail, setShowPhaseDetail] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  // ── calendar / history state ──────────────────────────────────
+  const [showCalendar, setShowCalendar] = useState(false)
+  const [calendarMonth, setCalendarMonth] = useState(new Date())
+  const [entryDates, setEntryDates] = useState({}) // { "2026-09-01": {note, phase, cycle_day, ...} }
+  const [viewingEntry, setViewingEntry] = useState(null) // set when browsing a past day
+
   const textareaRef = useRef(null)
-  const linesRef    = useRef(null)
-  const name        = getFromStorage('bloomcycle_name') || 'Beautiful'
+  const name = getFromStorage('bloomcycle_name') || 'Beautiful'
+  const config = PHASE_CONFIG[phase]
 
   const countWords = (text) =>
     text.trim() === '' ? 0 : text.trim().split(/\s+/).length
 
+  // ------------------------------------------------------------------
+  // LOAD ON PAGE OPEN
+  //   1. Current phase, from Flask (replaces localStorage phase math)
+  //   2. Today's entry, from Flask
+  //   3. A batch of recent entries, to know which calendar days get a dot
+  // ------------------------------------------------------------------
   useEffect(() => {
-    const p  = getPhaseFromStorage()
-    const d  = getCycleDay()
-    const cl = parseInt(getFromStorage('bloomcycle_cycle_length') || 28)
-    setPhase(p)
-    setCycleDay(d)
-    setCycleLength(cl)
+    let cancelled = false
 
-    const todayKey   = getTodayKey()
-    const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
-    const todayEntry = allEntries[todayKey]
-    if (todayEntry) {
-      setNote(todayEntry.note || '')
-      setFontKey(todayEntry.font_size || 'M')
-      setLastSaved(todayEntry.updated_at)
-      setWordCount(countWords(todayEntry.note || ''))
+    const load = async () => {
+      setLoading(true)
+      setError('')
+
+      try {
+        const cycleData = await cycleAPI.getCurrent()
+        const pi = cycleData.phase_info
+        if (!cancelled && pi) {
+          setPhase(pi.phase)
+          setCycleDay(pi.cycle_day)
+          setCycleLength(pi.cycle_length)
+        }
+      } catch (err) {
+        // No cycle set up yet — keep the follicular/28 default
+      }
+
+      try {
+        const journalData = await journalAPI.getToday()
+        if (!cancelled && journalData.entry) {
+          setNote(journalData.entry.note || '')
+          const savedSize = journalData.entry.font_size
+          setFontKey(FONT_SIZES[savedSize] ? savedSize : 'M')
+          setLastSaved(journalData.entry.updated_at)
+          setWordCount(countWords(journalData.entry.note || ''))
+        }
+      } catch (err) {
+        // No entry yet today — leave blank
+      }
+
+      // Preload recent history so the calendar can show dots right away
+      try {
+        const historyData = await journalAPI.getHistory(1, 100)
+        if (!cancelled && historyData.entries) {
+          const map = {}
+          historyData.entries.forEach((e) => { map[e.date] = e })
+          setEntryDates(map)
+        }
+      } catch (err) {
+        // History fetch failing shouldn't block the page
+      }
+
+      if (!cancelled) setLoading(false)
     }
+
+    load()
+    return () => { cancelled = true }
   }, [])
-
-  useEffect(() => {
-    drawLines()
-  }, [fontKey, note])
-
-  const config = PHASE_CONFIG[phase]
-
-  const handleNoteChange = (e) => {
-    const val = e.target.value
-    setNote(val)
-    setWordCount(countWords(val))
-    setSaved(false)
-    autoResize()
-  }
 
   const autoResize = () => {
     if (!textareaRef.current) return
     textareaRef.current.style.height = 'auto'
     textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px'
-    drawLines()
   }
 
-  const drawLines = () => {
-    if (!linesRef.current || !textareaRef.current) return
-    const lh = parseInt(FONT_SIZES[fontKey].lineHeight)
-    const h  = Math.max(textareaRef.current.scrollHeight, 320) + 80
-    let html = ''
-    for (let i = lh; i < h; i += lh) {
-      html += `<div style="position:absolute;left:0;right:0;top:${i}px;height:0.5px;background:${config.color}18;"></div>`
-    }
-    linesRef.current.innerHTML = html
+  const handleNoteChange = (event) => {
+    const value = event.target.value
+    setNote(value)
+    setWordCount(countWords(value))
+    setSaved(false)
+    requestAnimationFrame(autoResize)
   }
 
+  // ------------------------------------------------------------------
+  // SAVE TODAY'S ENTRY TO FLASK
+  // ------------------------------------------------------------------
   const saveEntry = async () => {
     if (!note.trim()) return
     setSaving(true)
+    setError('')
 
-    const todayKey   = getTodayKey()
-    const now        = new Date().toISOString()
-    const allEntries = getFromStorage('bloomcycle_journal_entries') || {}
+    try {
+      const data = await journalAPI.save(note, fontKey)
+      const updated = data.entry?.updated_at || new Date().toISOString()
+      setLastSaved(updated)
+      setSaved(true)
 
-    allEntries[todayKey] = {
-      date:       todayKey,
-      note:       note,
-      font_size:  fontKey,
-      phase:      phase,
-      cycle_day:  cycleDay,
-      updated_at: now,
+      // Reflect today's save immediately in the calendar dots
+      setEntryDates((prev) => ({
+        ...prev,
+        [getTodayKey()]: { ...(data.entry || {}), note, font_size: fontKey, updated_at: updated },
+      }))
+    } catch (err) {
+      setError(err.message || 'Could not save your entry. Please try again.')
+    } finally {
+      setSaving(false)
     }
-
-    saveToStorage('bloomcycle_journal_entries', allEntries)
-    setLastSaved(now)
-    setSaved(true)
-    setSaving(false)
-  }
-
-  const cycleFont = () => {
-    const keys = Object.keys(FONT_SIZES)
-    const idx  = keys.indexOf(fontKey)
-    setFontKey(keys[(idx + 1) % keys.length])
   }
 
   const formatSaved = (iso) => {
     if (!iso) return null
-    const d = new Date(iso)
-    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    const date = new Date(iso)
+    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  }
+
+  const phaseDetail = {
+    menstrual: 'Estrogen and progesterone are at their lowest. Your body is doing important work. Rest is productive. Be as soft with yourself as you would with someone you love deeply.',
+    follicular: 'Estrogen is rising. Your brain fog is lifting. This is your window for starting new things, making plans, learning and creating. Your mind is sharp and ready.',
+    ovulation: 'Estrogen peaks and testosterone surges. You are at your most magnetic, articulate and energetic. Use this window for your most important conversations and creative work.',
+    luteal: 'Progesterone rises then both hormones drop. If you have PMDD this is when symptoms intensify. Your body needs more — more rest, more nourishment, more compassion. You are not broken. You are cycling.',
+  }
+
+  const getTimeIcon = () => {
+    const time = getTimeLabel()
+    if (time === 'morning') return <Sunrise size={16} strokeWidth={1.5} />
+    if (time === 'afternoon') return <Sun size={16} strokeWidth={1.5} />
+    return <Moon size={16} strokeWidth={1.5} />
+  }
+
+  // ------------------------------------------------------------------
+  // CALENDAR — open / close / navigate / select a day
+  // ------------------------------------------------------------------
+  const openCalendar = () => {
+    setCalendarMonth(new Date())
+    setShowCalendar(true)
+  }
+
+  const changeMonth = (delta) => {
+    setCalendarMonth((prev) => {
+      const next = new Date(prev)
+      next.setMonth(next.getMonth() + delta)
+      return next
+    })
+  }
+
+  const selectDate = async (date) => {
+    const key = toDateKey(date)
+    const todayKey = getTodayKey()
+
+    if (key === todayKey) {
+      // Just close the calendar — today's entry is already the main editor
+      setShowCalendar(false)
+      return
+    }
+
+    const cached = entryDates[key]
+    if (cached && cached.note) {
+      setViewingEntry({ ...cached, date: key })
+      setShowCalendar(false)
+      return
+    }
+
+    // Fall back to fetching directly, in case it wasn't in our preloaded batch
+    try {
+      const data = await journalAPI.getByDate(key)
+      if (data.entry) {
+        setViewingEntry({ ...data.entry, date: key })
+      } else {
+        setViewingEntry({ date: key, note: null })
+      }
+    } catch (err) {
+      setViewingEntry({ date: key, note: null })
+    }
+
+    setShowCalendar(false)
+  }
+
+  const closeViewer = () => setViewingEntry(null)
+
+  const monthLabel = calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const monthGrid = buildMonthGrid(calendarMonth.getFullYear(), calendarMonth.getMonth())
+  const todayKey = getTodayKey()
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: config.bg }}>
+        <p style={{ fontFamily: 'Georgia, serif', color: config.color, fontSize: '14px' }}>
+          Loading your journal…
+        </p>
+      </div>
+    )
   }
 
   return (
-    <>
-      <div className="min-h-screen" style={{ background: config.bg, fontFamily: "'DM Sans', sans-serif" }}>
+    <div
+      className="min-h-screen"
+      style={{
+        background: config.bg,
+        color: '#2D1A1E',
+        fontFamily: "'DM Sans', sans-serif",
+        position: 'relative',
+      }}
+    >
 
-        {/* ── TOP BAR ── */}
+      {/* =====================================================
+          TOP NAV
+      ===================================================== */}
+
+      <header
+        className="sticky top-0 z-30"
+        style={{
+          background: `${config.bg}E8`,
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          borderBottom: `1px solid ${config.color}12`,
+        }}
+      >
         <div
-          className="flex items-center justify-between px-5 pt-5 pb-3"
-          style={{ position: 'sticky', top: 0, background: config.bg, zIndex: 20 }}>
-          <div className="flex items-center gap-3">
+          className="mx-auto flex items-center justify-between"
+          style={{ maxWidth: '900px', padding: '18px 24px' }}
+        >
+          <button
+            type="button"
+            onClick={() => window.history.back()}
+            className="flex items-center justify-center transition-all duration-200"
+            style={{
+              width: '38px', height: '38px', borderRadius: '50%',
+              border: `1px solid ${config.color}22`,
+              background: 'rgba(255,255,255,0.55)', color: '#2D1A1E',
+            }}
+            aria-label="Go back"
+          >
+            <ArrowLeft size={17} strokeWidth={1.5} />
+          </button>
+
+          <div className="text-center">
+            <p style={{ margin: 0, fontSize: '9px', letterSpacing: '2.5px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
+              Journal
+            </p>
+            <p style={{ margin: '4px 0 0', fontFamily: 'Georgia, serif', fontSize: '12px', color: '#8C7880' }}>
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openCalendar}
+              className="flex items-center justify-center transition-all duration-200"
+              style={{
+                width: '38px', height: '38px', borderRadius: '50%',
+                border: `1px solid ${config.color}22`,
+                background: 'rgba(255,255,255,0.55)', color: config.color,
+              }}
+              aria-label="View past entries"
+              title="View past entries"
+            >
+              <CalendarIcon size={16} strokeWidth={1.5} />
+            </button>
+
+            <button
+              type="button"
+              onClick={saveEntry}
+              disabled={!note.trim() || saving}
+              className="transition-all duration-200"
+              style={{
+                height: '38px', padding: '0 18px', borderRadius: '999px', border: 'none',
+                background: note.trim() ? '#2D1A1E' : `${config.color}12`,
+                color: note.trim() ? '#FFFFFF' : '#B09BA8',
+                fontSize: '12px', fontWeight: 500,
+                cursor: note.trim() ? 'pointer' : 'not-allowed',
+              }}
+            >
+              {saving ? 'Saving…' : saved ? 'Saved' : 'Save'}
+            </button>
+          </div>
+        </div>
+
+        {/* ── CALENDAR DROPDOWN ── */}
+        {showCalendar && (
+          <div
+            className="mx-auto"
+            style={{
+              maxWidth: '900px',
+              padding: '0 24px 18px',
+            }}
+          >
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
-              style={{ background: 'rgba(255,255,255,0.7)', border: `0.5px solid ${config.color}25` }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke={config.color} strokeWidth="2" strokeLinecap="round">
-                <path d="M19 12H5M12 5l-7 7 7 7"/>
-              </svg>
-            </div>
-            <div>
-              <p style={{ fontSize: '11px', color: config.color, fontWeight: 500,
-                letterSpacing: '1.5px', textTransform: 'uppercase', margin: 0 }}>
-                {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
+              style={{
+                background: '#FFFFFF',
+                border: `1px solid ${config.color}22`,
+                borderRadius: '8px',
+                padding: '18px 20px',
+                boxShadow: '0 14px 40px rgba(45,26,30,0.08)',
+              }}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <button
+                  type="button"
+                  onClick={() => changeMonth(-1)}
+                  style={{ color: config.color, background: 'none', border: 'none', cursor: 'pointer' }}
+                  aria-label="Previous month"
+                >
+                  <ChevronLeft size={18} strokeWidth={1.5} />
+                </button>
+
+                <p style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: '15px', color: '#2D1A1E' }}>
+                  {monthLabel}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => changeMonth(1)}
+                  style={{ color: config.color, background: 'none', border: 'none', cursor: 'pointer' }}
+                  aria-label="Next month"
+                >
+                  <ChevronRight size={18} strokeWidth={1.5} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 mb-1">
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                  <div key={i} style={{ textAlign: 'center', fontSize: '9px', color: '#B09BA8', letterSpacing: '1px', textTransform: 'uppercase' }}>
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              {monthGrid.map((week, wi) => (
+                <div key={wi} className="grid grid-cols-7 gap-1 mb-1">
+                  {week.map((date, di) => {
+                    if (!date) return <div key={di} />
+
+                    const key = toDateKey(date)
+                    const hasEntry = !!entryDates[key]
+                    const isToday = key === todayKey
+                    const isFuture = date > new Date()
+
+                    return (
+                      <button
+                        key={di}
+                        type="button"
+                        disabled={isFuture}
+                        onClick={() => selectDate(date)}
+                        style={{
+                          aspectRatio: '1',
+                          borderRadius: '8px',
+                          border: isToday ? `1px solid ${config.color}` : '1px solid transparent',
+                          background: isToday ? `${config.color}12` : 'transparent',
+                          color: isFuture ? '#DCD1D4' : '#2D1A1E',
+                          fontSize: '12px',
+                          cursor: isFuture ? 'default' : 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '2px',
+                        }}
+                      >
+                        <span>{date.getDate()}</span>
+                        <span
+                          style={{
+                            width: '4px',
+                            height: '4px',
+                            borderRadius: '50%',
+                            background: hasEntry ? config.color : 'transparent',
+                          }}
+                        />
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+
+              <p style={{ margin: '10px 0 0', fontSize: '10px', color: '#B09BA8', textAlign: 'center' }}>
+                Days with a dot have a journal entry — tap to read it
               </p>
             </div>
           </div>
+        )}
+      </header>
 
-          <button
-            onClick={saveEntry}
-            disabled={!note.trim() || saving}
+      {/* =====================================================
+          PAST-ENTRY VIEWER (overlay)
+      ===================================================== */}
+
+      {viewingEntry && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 40,
+            background: 'rgba(45,26,30,0.35)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: '24px',
+          }}
+          onClick={closeViewer}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
             style={{
-              background:    note.trim() ? '#2D1A1E' : 'rgba(0,0,0,0.08)',
-              color:         note.trim() ? 'white' : '#B09BA8',
-              border:        'none',
-              borderRadius:  '50px',
-              padding:       '8px 22px',
-              fontSize:      '13px',
-              fontWeight:    500,
-              cursor:        note.trim() ? 'pointer' : 'not-allowed',
-              transition:    'all 0.2s',
-              letterSpacing: '0.3px',
-            }}>
-            {saving ? 'Saving...' : saved ? 'Saved ✓' : 'Save'}
-          </button>
+              background: '#FFFFFF',
+              borderRadius: '8px',
+              maxWidth: '560px',
+              width: '100%',
+              maxHeight: '80vh',
+              overflowY: 'auto',
+              padding: '30px 32px',
+              boxShadow: '0 24px 60px rgba(45,26,30,0.25)',
+            }}
+          >
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p style={{ margin: '0 0 4px', fontSize: '9px', letterSpacing: '2px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
+                  {viewingEntry.phase ? PHASE_CONFIG[viewingEntry.phase]?.name : 'That day'}
+                </p>
+                <h3 style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: '22px', color: '#2D1A1E' }}>
+                  {new Date(viewingEntry.date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeViewer}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8C7880' }}
+                aria-label="Close"
+              >
+                <X size={20} strokeWidth={1.5} />
+              </button>
+            </div>
+
+            {viewingEntry.note ? (
+              <p style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: '16px', lineHeight: 1.8, color: '#2D1A1E', whiteSpace: 'pre-wrap' }}>
+                {viewingEntry.note}
+              </p>
+            ) : (
+              <p style={{ margin: 0, fontSize: '13px', color: '#B09BA8', fontStyle: 'italic' }}>
+                No journal entry was saved on this day.
+              </p>
+            )}
+
+            {typeof viewingEntry.cycle_day === 'number' && (
+              <p style={{ margin: '20px 0 0', fontSize: '11px', color: '#B09BA8' }}>
+                Cycle day {viewingEntry.cycle_day}
+              </p>
+            )}
+          </div>
         </div>
+      )}
 
-        {/* ── GREETING ── */}
-        <div className="px-5 pt-3 pb-4" style={{ position: 'relative', overflow: 'hidden' }}>
+      {/* =====================================================
+          MAIN CONTENT
+      ===================================================== */}
 
-          {/* Watercolor botanical — top right */}
-          <div style={{
-            position:      'absolute',
-            right:         '-10px',
-            top:           '-10px',
-            width:         '140px',
-            opacity:       0.18,
-            pointerEvents: 'none',
-          }}>
-            <svg viewBox="0 0 140 160" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%' }}>
-              <ellipse cx="70" cy="60" rx="50" ry="50" fill={config.color} opacity="0.4"/>
-              <path d="M70 10 C55 25 45 50 52 75 C58 98 70 115 70 130"
-                stroke={config.color} strokeWidth="1.5" fill="none"/>
-              <path d="M70 10 C85 25 95 50 88 75 C82 98 70 115 70 130"
-                stroke={config.color} strokeWidth="1.5" fill="none"/>
-              <path d="M52 40 C59 32 65 27 70 25" stroke={config.color} strokeWidth="1" fill="none" opacity="0.6"/>
-              <path d="M88 40 C81 32 75 27 70 25" stroke={config.color} strokeWidth="1" fill="none" opacity="0.6"/>
-              <path d="M48 62 C57 52 65 47 70 45" stroke={config.color} strokeWidth="1" fill="none" opacity="0.5"/>
-              <path d="M92 62 C83 52 75 47 70 45" stroke={config.color} strokeWidth="1" fill="none" opacity="0.5"/>
-              <circle cx="55" cy="20" r="3" fill={config.color} opacity="0.5"/>
-              <circle cx="85" cy="14" r="2" fill={config.color} opacity="0.4"/>
-              <circle cx="45" cy="38" r="1.5" fill={config.color} opacity="0.3"/>
-              <circle cx="100" cy="30" r="2" fill={config.color} opacity="0.35"/>
-            </svg>
+      <main className="mx-auto" style={{ maxWidth: '900px', padding: '42px 24px 140px' }}>
+
+        {/* EDITORIAL INTRO */}
+        <section style={{ position: 'relative', padding: '0 4px 48px', overflow: 'hidden' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute', right: '-10px', top: '-35px',
+              fontFamily: 'Georgia, serif', fontSize: '180px', lineHeight: 1, fontWeight: 400,
+              color: config.color, opacity: 0.055, userSelect: 'none', pointerEvents: 'none',
+            }}
+          >
+            {config.number}
           </div>
 
-          <p style={{ fontSize: '13px', color: '#B09BA8', margin: '0 0 6px', fontWeight: 400 }}>
+          <p style={{ margin: '0 0 13px', fontSize: '11px', letterSpacing: '2.4px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
             {config.greeting}
           </p>
-          <h1 style={{
-            fontFamily: 'Georgia, serif',
-            fontSize:   '30px',
-            color:      '#2D1A1E',
-            margin:     '0 0 2px',
-            fontWeight: 400,
-            lineHeight: 1.2,
-          }}>
+
+          <h1 style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: 'clamp(38px, 7vw, 62px)', lineHeight: 1.03, fontWeight: 400, letterSpacing: '-2px', color: '#2D1A1E', maxWidth: '650px' }}>
             {getGreeting()},
+            <br />
+            <span style={{ color: config.color, fontStyle: 'italic' }}>{name}.</span>
           </h1>
-          <h1 style={{
-            fontFamily: 'Georgia, serif',
-            fontSize:   '32px',
-            color:      config.color,
-            margin:     '0 0 12px',
-            fontWeight: 400,
-            lineHeight: 1.2,
-            fontStyle:  'italic',
-          }}>
-            {name}
-          </h1>
-          <p style={{
-            fontSize:      '10px',
-            color:         '#B09BA8',
-            letterSpacing: '2px',
-            textTransform: 'uppercase',
-            margin:        0,
-          }}>
-            Let's check in with you.
-          </p>
-        </div>
 
-        {/* ── PHASE CARD ── */}
-        <div className="px-5 mb-5">
-          <div
-            onClick={() => setShowPhaseDetail(!showPhaseDetail)}
-            className="flex items-center gap-0 rounded-2xl overflow-hidden cursor-pointer"
-            style={{
-              border:    `0.5px solid ${config.color}25`,
-              boxShadow: '0 1px 8px rgba(0,0,0,0.04)',
-            }}>
-
-            {/* Left panel — botanical illustration */}
-            <div
-              className="flex items-center justify-center"
-              style={{
-                width:      '110px',
-                minHeight:  '90px',
-                background: config.cardBg,
-                flexShrink: 0,
-                padding:    '16px',
-              }}>
-              <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg" style={{ width: '64px', height: '64px' }}>
-                <circle cx="40" cy="40" r="30" fill="none"
-                  stroke={config.color} strokeWidth="0.6" strokeDasharray="2.5 2.5" opacity="0.5"/>
-                {/* Cycle dot position */}
-                {cycleDay && (
-                  <circle
-                    cx={40 + 30 * Math.cos((cycleDay / cycleLength) * 2 * Math.PI - Math.PI / 2)}
-                    cy={40 + 30 * Math.sin((cycleDay / cycleLength) * 2 * Math.PI - Math.PI / 2)}
-                    r="4.5"
-                    fill={config.color}
-                    opacity="0.85"
-                  />
-                )}
-                {/* Botanical stem */}
-                <path d="M40 65 C40 65 28 55 25 42 C22 30 32 18 40 14"
-                  stroke={config.color} strokeWidth="1.2" fill="none" opacity="0.6"/>
-                <path d="M40 65 C40 65 52 55 55 42 C58 30 48 18 40 14"
-                  stroke={config.color} strokeWidth="1.2" fill="none" opacity="0.6"/>
-                <path d="M30 34 C34 28 38 25 40 23" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.5"/>
-                <path d="M50 34 C46 28 42 25 40 23" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.5"/>
-                <path d="M27 47 C33 40 38 37 40 36" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.4"/>
-                <path d="M53 47 C47 40 42 37 40 36" stroke={config.color} strokeWidth="0.8" fill="none" opacity="0.4"/>
-              </svg>
-            </div>
-
-            {/* Right panel — phase info */}
-            <div
-              className="flex-1"
-              style={{
-                background: 'white',
-                padding:    '14px 16px',
-              }}>
-              <p style={{
-                fontSize:      '9px',
-                color:         config.color,
-                fontWeight:    600,
-                letterSpacing: '2px',
-                textTransform: 'uppercase',
-                margin:        '0 0 5px',
-              }}>
-                Your current phase
-              </p>
-              <p style={{
-                fontFamily: 'Georgia, serif',
-                fontSize:   '17px',
-                color:      '#2D1A1E',
-                fontWeight: 400,
-                margin:     '0 0 3px',
-              }}>
-                {config.name}
-              </p>
-              <p style={{ fontSize: '12px', color: config.color, fontWeight: 500, margin: '0 0 6px' }}>
-                Day {cycleDay || '—'} of {cycleLength}
-              </p>
-              <p style={{ fontSize: '12px', color: '#8C7880', margin: 0, lineHeight: 1.5 }}>
-                {config.description}
-              </p>
-            </div>
-
-            <div style={{ padding: '0 14px', color: config.color, opacity: 0.5 }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke={config.color} strokeWidth="2" strokeLinecap="round">
-                <path d={showPhaseDetail ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'}/>
-              </svg>
-            </div>
+          <div className="flex items-center gap-3" style={{ marginTop: '24px' }}>
+            <div style={{ width: '42px', height: '1px', background: config.color, opacity: 0.5 }} />
+            <p style={{ margin: 0, fontSize: '11px', letterSpacing: '1.8px', textTransform: 'uppercase', color: '#8C7880' }}>
+              A moment to check in with yourself
+            </p>
           </div>
+        </section>
 
-          {/* Phase detail drawer */}
+        {/* PHASE PANEL */}
+        <section style={{ marginBottom: '28px' }}>
+          <button
+            type="button"
+            onClick={() => setShowPhaseDetail(!showPhaseDetail)}
+            className="w-full text-left"
+            style={{ border: `1px solid ${config.color}22`, background: 'rgba(255,255,255,0.68)', borderRadius: '4px', padding: 0, overflow: 'hidden', cursor: 'pointer' }}
+          >
+            <div className="flex items-stretch" style={{ minHeight: '130px' }}>
+              <div className="flex flex-col justify-between" style={{ width: '145px', flexShrink: 0, padding: '20px', background: config.cardBg, position: 'relative', overflow: 'hidden' }}>
+                <div style={{ fontSize: '9px', letterSpacing: '2px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
+                  Cycle
+                </div>
+                <div>
+                  <span style={{ display: 'block', fontFamily: 'Georgia, serif', fontSize: '38px', lineHeight: 1, color: config.color, fontWeight: 400 }}>
+                    {cycleDay || '—'}
+                  </span>
+                  <span style={{ display: 'block', marginTop: '4px', fontSize: '9px', letterSpacing: '1.5px', textTransform: 'uppercase', color: '#8C7880' }}>
+                    of {cycleLength} days
+                  </span>
+                </div>
+                <div aria-hidden="true" style={{ position: 'absolute', width: '90px', height: '90px', border: `1px solid ${config.color}25`, borderRadius: '50%', right: '-38px', top: '20px' }} />
+                <div aria-hidden="true" style={{ position: 'absolute', width: '55px', height: '55px', border: `1px solid ${config.color}20`, borderRadius: '50%', right: '-20px', top: '37px' }} />
+              </div>
+
+              <div className="flex flex-1 items-center justify-between" style={{ padding: '20px 22px' }}>
+                <div>
+                  <p style={{ margin: '0 0 7px', fontSize: '9px', letterSpacing: '2px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
+                    Your current phase
+                  </p>
+                  <h2 style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: '22px', lineHeight: 1.2, fontWeight: 400, color: '#2D1A1E' }}>
+                    {config.name}
+                  </h2>
+                  <p style={{ margin: '8px 0 0', maxWidth: '460px', fontSize: '12px', lineHeight: 1.6, color: '#8C7880' }}>
+                    {config.description}
+                  </p>
+                </div>
+                <div className="ml-4 flex-shrink-0" style={{ color: config.color }}>
+                  {showPhaseDetail ? <ChevronUp size={18} strokeWidth={1.4} /> : <ChevronDown size={18} strokeWidth={1.4} />}
+                </div>
+              </div>
+            </div>
+          </button>
+
           {showPhaseDetail && (
-            <div
-              className="rounded-b-2xl px-5 py-4"
-              style={{
-                background: 'white',
-                border:     `0.5px solid ${config.color}20`,
-                borderTop:  'none',
-                marginTop:  '-2px',
-              }}>
-              <p style={{ fontSize: '12px', color: '#8C7880', lineHeight: 1.7, margin: 0 }}>
-                {phase === 'menstrual' && 'Estrogen and progesterone are at their lowest. Your body is doing important work. Rest is productive. Be as soft with yourself as you would with someone you love deeply.'}
-                {phase === 'follicular' && 'Estrogen is rising. Your brain fog is lifting. This is your window for starting new things, making plans, learning and creating. Your mind is sharp and ready.'}
-                {phase === 'ovulation' && 'Estrogen peaks and testosterone surges. You are at your most magnetic, articulate and energetic. Use this window for your most important conversations and creative work.'}
-                {phase === 'luteal' && 'Progesterone rises then both hormones drop. If you have PMDD this is when symptoms intensify. Your body needs more — more rest, more nourishment, more compassion. You are not broken. You are cycling.'}
+            <div style={{ marginTop: '-1px', padding: '20px 22px', border: `1px solid ${config.color}22`, borderTop: 'none', background: 'rgba(255,255,255,0.55)', borderRadius: '0 0 4px 4px' }}>
+              <p style={{ margin: 0, maxWidth: '700px', fontFamily: 'Georgia, serif', fontSize: '14px', lineHeight: 1.8, color: '#59484E' }}>
+                {phaseDetail[phase]}
               </p>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* ── JOURNAL CARD ── */}
-        <div className="px-5 mb-5">
-          <div
-            className="rounded-2xl overflow-hidden"
-            style={{
-              background: 'white',
-              border:     `0.5px solid ${config.color}20`,
-              boxShadow:  '0 2px 16px rgba(0,0,0,0.04)',
-              position:   'relative',
-            }}>
+        {/* JOURNAL */}
+        <section style={{ background: '#FFFFFF', border: `1px solid ${config.color}18`, borderRadius: '4px', overflow: 'hidden', boxShadow: '0 14px 50px rgba(45, 26, 30, 0.045)' }}>
 
-            {/* Card header */}
-            <div
-              className="flex items-center justify-between"
-              style={{
-                padding:      '14px 18px 12px',
-                borderBottom: `0.5px solid ${config.color}12`,
-              }}>
-              <div className="flex items-center gap-2">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-                  stroke={config.color} strokeWidth="2" strokeLinecap="round">
-                  {getTimeLabel() === 'morning'
-                    ? <><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></>
-                    : getTimeLabel() === 'afternoon'
-                    ? <><path d="M17 12h5M2 12h5M12 2v5M12 17v5"/><circle cx="12" cy="12" r="4"/></>
-                    : <><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></>
-                  }
-                </svg>
-                <span style={{
-                  fontSize:      '10px',
-                  color:         config.color,
-                  fontWeight:    600,
-                  letterSpacing: '2px',
-                  textTransform: 'uppercase',
-                }}>
-                  {getTimeLabel()} reflection
-                </span>
-              </div>
-              <span style={{
-                fontFamily: 'Georgia, serif',
-                fontSize:   '12px',
-                color:      '#C4B8BC',
-                fontStyle:  'italic',
-              }}>
-                {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })}
+          <div className="flex items-center justify-between" style={{ padding: '18px 24px', borderBottom: `1px solid ${config.color}12` }}>
+            <div className="flex items-center gap-2.5">
+              <span style={{ color: config.color, display: 'flex' }}>{getTimeIcon()}</span>
+              <span style={{ fontSize: '9px', letterSpacing: '2px', textTransform: 'uppercase', color: config.color, fontWeight: 600 }}>
+                {getTimeLabel()} reflection
               </span>
             </div>
-
-            {/* Prompt */}
-            <div style={{ padding: '18px 18px 8px' }}>
-              <h2 style={{
-                fontFamily: 'Georgia, serif',
-                fontSize:   '21px',
-                color:      '#2D1A1E',
-                fontWeight: 400,
-                lineHeight: 1.35,
-                margin:     '0 0 10px',
-              }}>
-                {config.prompt}
-              </h2>
-              <p style={{
-                fontSize:      '10px',
-                color:         '#B09BA8',
-                letterSpacing: '1.5px',
-                textTransform: 'uppercase',
-                margin:        '0 0 18px',
-                lineHeight:    1.6,
-              }}>
-                Write whatever is on your heart.<br/>
-                There are no right or wrong answers.
-              </p>
-            </div>
-
-            {/* Writing area */}
-            <div style={{ padding: '0 18px', position: 'relative' }}>
-              <div ref={linesRef} style={{ position: 'absolute', left: '18px', right: '18px', top: 0, pointerEvents: 'none', zIndex: 1 }}/>
-              <textarea
-                ref={textareaRef}
-                value={note}
-                onChange={handleNoteChange}
-                placeholder="Start writing..."
-                style={{
-                  width:      '100%',
-                  minHeight:  '260px',
-                  border:     'none',
-                  background: 'transparent',
-                  fontFamily: 'Georgia, serif',
-                  fontSize:   FONT_SIZES[fontKey].size,
-                  color:      '#2D1A1E',
-                  lineHeight: FONT_SIZES[fontKey].lineHeight,
-                  resize:     'none',
-                  outline:    'none',
-                  padding:    '4px 0 80px',
-                  boxSizing:  'border-box',
-                  position:   'relative',
-                  zIndex:     2,
-                  caretColor: config.color,
-                }}
-                onFocus={autoResize}
-              />
-
-              {/* Botanical leaf — bottom right inside card */}
-              <div style={{
-                position:      'absolute',
-                bottom:        '60px',
-                right:         0,
-                width:         '90px',
-                pointerEvents: 'none',
-                opacity:       0.1,
-                zIndex:        1,
-              }}>
-                <svg viewBox="0 0 90 130" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%' }}>
-                  <path d="M45 120 C45 120 18 95 16 65 C14 36 32 12 45 8 C58 12 76 36 74 65 C72 95 45 120 45 120Z"
-                    fill={config.color}/>
-                  <path d="M45 120 L45 8" stroke="white" strokeWidth="1.2" fill="none" opacity="0.4"/>
-                  <path d="M45 40 C36 47 28 56 24 67" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
-                  <path d="M45 62 C36 68 30 77 27 87" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
-                  <path d="M45 40 C54 47 62 56 66 67" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
-                  <path d="M45 62 C54 68 60 77 63 87" stroke="white" strokeWidth="0.8" fill="none" opacity="0.3"/>
-                </svg>
-              </div>
-            </div>
+            <span style={{ fontFamily: 'Georgia, serif', fontSize: '12px', color: '#B7A8AD' }}>
+              {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </span>
           </div>
-        </div>
 
-        {/* ── MEDITATION LINK ── */}
-        <div className="px-5 mb-5">
-          <a
-            href="https://youtu.be/p8fCtf1B268?si=_8e05r5B-N07kh51"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              display:        'flex',
-              alignItems:     'center',
-              gap:            '14px',
-              background:     'white',
-              borderRadius:   '16px',
-              padding:        '14px 18px',
-              border:         `0.5px solid ${config.color}20`,
-              textDecoration: 'none',
-              boxShadow:      '0 1px 8px rgba(0,0,0,0.03)',
-            }}
-          >
-            <div style={{
-              width:          '36px',
-              height:         '36px',
-              borderRadius:   '50%',
-              background:     config.cardBg,
-              display:        'flex',
-              alignItems:     'center',
-              justifyContent: 'center',
-              flexShrink:     0,
-            }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill={config.color}>
-                <path d="M5 3l14 9-14 9V3z"/>
-              </svg>
-            </div>
-            <div style={{ flex: 1 }}>
-              <p style={{ fontSize: '13px', fontWeight: 500, color: '#2D1A1E', margin: '0 0 2px' }}>
-                Guided meditations
-              </p>
-              <p style={{ fontSize: '11px', color: '#B09BA8', margin: 0 }}>
-                Phase-aware playlist · Opens YouTube
-              </p>
-            </div>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-              stroke={config.color} strokeWidth="2" strokeLinecap="round" opacity="0.5">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-              <polyline points="15 3 21 3 21 9"/>
-              <line x1="10" y1="14" x2="21" y2="3"/>
-            </svg>
-          </a>
-        </div>
-
-        <div style={{ height: '100px' }}/>
-
-        {/* ── BOTTOM BAR ── */}
-        <div style={{
-          position:   'fixed',
-          bottom:     0,
-          left:       '50%',
-          transform:  'translateX(-50%)',
-          width:      '100%',
-          maxWidth:   '768px',
-          background: config.bg,
-          borderTop:  `0.5px solid ${config.color}15`,
-          padding:    '12px 20px 24px',
-          boxSizing:  'border-box',
-          zIndex:     20,
-        }}>
-          <div className="flex items-center justify-between">
-
-            {/* Font size */}
-            <div className="flex items-center gap-3">
-              <span style={{
-                fontFamily: 'Georgia, serif',
-                fontSize:   '18px',
-                color:      '#2D1A1E',
-                fontWeight: 400,
-                cursor:     'pointer',
-              }}
-                onClick={cycleFont}>
-                Aa
+          <div style={{ padding: '38px 38px 20px' }}>
+            <div className="flex items-center gap-3" style={{ marginBottom: '20px' }}>
+              <Sparkles size={16} strokeWidth={1.3} color={config.color} />
+              <span style={{ fontSize: '9px', letterSpacing: '2px', textTransform: 'uppercase', color: '#B09BA8' }}>
+                Today's reflection
               </span>
-              <div className="flex gap-1.5">
-                {Object.keys(FONT_SIZES).map(key => (
-                  <button
-                    key={key}
-                    onClick={() => setFontKey(key)}
-                    style={{
-                      width:          '24px',
-                      height:         '24px',
-                      borderRadius:   '50%',
-                      border:         fontKey === key ? `1.5px solid ${config.color}` : `0.5px solid ${config.color}35`,
-                      background:     fontKey === key ? config.cardBg : 'transparent',
-                      display:        'flex',
-                      alignItems:     'center',
-                      justifyContent: 'center',
-                      cursor:         'pointer',
-                      transition:     'all 0.15s',
-                    }}>
-                    <span style={{
-                      fontSize:   '9px',
-                      color:      fontKey === key ? config.color : '#B09BA8',
-                      fontWeight: fontKey === key ? 600 : 400,
-                    }}>
+            </div>
+
+            <h2 style={{ margin: 0, maxWidth: '690px', fontFamily: 'Georgia, serif', fontSize: 'clamp(25px, 4vw, 34px)', lineHeight: 1.25, fontWeight: 400, letterSpacing: '-0.5px', color: '#2D1A1E' }}>
+              {config.prompt}
+            </h2>
+
+            <p style={{ margin: '17px 0 0', fontSize: '10px', lineHeight: 1.7, letterSpacing: '1.5px', textTransform: 'uppercase', color: '#B09BA8' }}>
+              Write whatever is on your heart.
+              <br />
+              There are no right or wrong answers.
+            </p>
+
+            {error && (
+              <p style={{ margin: '14px 0 0', fontSize: '12px', color: config.color }}>
+                {error}
+              </p>
+            )}
+          </div>
+
+          <div style={{ padding: '0 38px 38px' }}>
+            <textarea
+              ref={textareaRef}
+              value={note}
+              onChange={handleNoteChange}
+              onFocus={autoResize}
+              placeholder="Begin writing…"
+              spellCheck="true"
+              style={{
+                display: 'block', width: '100%', minHeight: '330px', border: 'none', outline: 'none', resize: 'none',
+                background: `linear-gradient(to bottom, transparent 0, transparent calc(${FONT_SIZES[fontKey].lineHeight} - 1px), ${config.color}16 calc(${FONT_SIZES[fontKey].lineHeight} - 1px), ${config.color}16 ${FONT_SIZES[fontKey].lineHeight})`,
+                backgroundSize: `100% ${FONT_SIZES[fontKey].lineHeight}`,
+                backgroundAttachment: 'local',
+                fontFamily: 'Georgia, serif', fontSize: FONT_SIZES[fontKey].size, lineHeight: FONT_SIZES[fontKey].lineHeight,
+                color: '#2D1A1E', padding: '5px 0', caretColor: config.color, boxSizing: 'border-box',
+              }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between" style={{ padding: '16px 24px', borderTop: `1px solid ${config.color}12`, background: `${config.cardBg}45` }}>
+            <div className="flex items-center gap-3">
+              <span style={{ fontFamily: 'Georgia, serif', fontSize: '16px', color: '#59484E' }}>Aa</span>
+              <div className="flex items-center gap-1.5">
+                {Object.keys(FONT_SIZES).map((key) => {
+                  const active = fontKey === key
+                  return (
+                    <button
+                      key={key} type="button" onClick={() => setFontKey(key)} aria-label={`Font size ${key}`}
+                      style={{
+                        width: '27px', height: '27px', borderRadius: '50%',
+                        border: active ? `1px solid ${config.color}` : `1px solid ${config.color}25`,
+                        background: active ? config.cardBg : 'transparent',
+                        color: active ? config.color : '#A99BA0',
+                        fontSize: '9px', fontWeight: active ? 600 : 400, cursor: 'pointer',
+                      }}
+                    >
                       {key}
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
-            {/* Word count + saved time */}
             <div className="text-center">
-              <p style={{
-                fontFamily: 'Georgia, serif',
-                fontSize:   '12px',
-                color:      '#C4B8BC',
-                fontStyle:  'italic',
-                margin:     0,
-              }}>
-                {wordCount > 0 ? `${wordCount} word${wordCount === 1 ? '' : 's'}` : ''}
-              </p>
+              {wordCount > 0 && (
+                <p style={{ margin: 0, fontFamily: 'Georgia, serif', fontSize: '12px', color: '#8C7880', fontStyle: 'italic' }}>
+                  {wordCount} {wordCount === 1 ? 'word' : 'words'}
+                </p>
+              )}
               {lastSaved && (
-                <p style={{ fontSize: '10px', color: '#D4C5CC', margin: '2px 0 0' }}>
+                <p style={{ margin: '3px 0 0', fontSize: '9px', letterSpacing: '0.5px', color: '#B7A8AD' }}>
                   Saved {formatSaved(lastSaved)}
                 </p>
               )}
             </div>
 
-            {/* Save button */}
             <button
-              onClick={saveEntry}
-              disabled={!note.trim() || saving}
+              type="button" onClick={saveEntry} disabled={!note.trim() || saving} className="flex items-center gap-2"
               style={{
-                background:    note.trim() ? '#2D1A1E' : 'rgba(0,0,0,0.06)',
-                color:         note.trim() ? 'white' : '#B09BA8',
-                border:        'none',
-                borderRadius:  '50px',
-                padding:       '9px 24px',
-                fontSize:      '13px',
-                fontWeight:    500,
-                cursor:        note.trim() ? 'pointer' : 'not-allowed',
-                letterSpacing: '0.3px',
-                transition:    'all 0.2s',
-              }}>
-              {saving ? 'Saving...' : saved ? 'Saved ✓' : 'Save'}
+                height: '38px', padding: '0 18px', borderRadius: '999px', border: 'none',
+                background: note.trim() ? '#2D1A1E' : `${config.color}15`,
+                color: note.trim() ? '#FFFFFF' : '#B09BA8',
+                fontSize: '11px', fontWeight: 500, cursor: note.trim() ? 'pointer' : 'not-allowed',
+              }}
+            >
+              <Save size={14} strokeWidth={1.5} />
+              {saving ? 'Saving…' : saved ? 'Saved' : 'Save entry'}
             </button>
           </div>
+        </section>
+
+        {/* MEDITATION */}
+        <section style={{ marginTop: '28px' }}>
+          <a
+            href="https://youtu.be/p8fCtf1B268?si=_8e05r5B-N07kh51"
+            target="_blank" rel="noopener noreferrer"
+            className="flex items-center transition-all duration-200"
+            style={{ gap: '16px', padding: '18px 20px', textDecoration: 'none', background: 'rgba(255,255,255,0.58)', border: `1px solid ${config.color}18`, borderRadius: '4px' }}
+          >
+            <div className="flex items-center justify-center flex-shrink-0" style={{ width: '40px', height: '40px', borderRadius: '50%', background: config.cardBg, color: config.color }}>
+              <Play size={14} fill="currentColor" strokeWidth={1.2} />
+            </div>
+            <div className="flex-1">
+              <p style={{ margin: '0 0 3px', fontFamily: 'Georgia, serif', fontSize: '15px', color: '#2D1A1E' }}>
+                Guided meditation
+              </p>
+              <p style={{ margin: 0, fontSize: '10px', letterSpacing: '0.4px', color: '#9C8D93' }}>
+                A quiet moment for your current phase
+              </p>
+            </div>
+            <ExternalLink size={15} strokeWidth={1.4} color={config.color} />
+          </a>
+        </section>
+
+      </main>
+
+      {/* MOBILE BOTTOM BAR */}
+      <div className="fixed bottom-0 left-0 right-0 z-20" style={{ background: `${config.bg}F2`, backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', borderTop: `1px solid ${config.color}15` }}>
+        <div className="mx-auto flex items-center justify-between" style={{ maxWidth: '900px', padding: '11px 24px 18px' }}>
+          <div className="flex items-center gap-3">
+            <span style={{ fontFamily: 'Georgia, serif', fontSize: '17px', color: '#59484E' }}>Aa</span>
+            <div className="flex gap-1.5">
+              {Object.keys(FONT_SIZES).map((key) => {
+                const active = fontKey === key
+                return (
+                  <button
+                    key={key} type="button" onClick={() => setFontKey(key)}
+                    style={{
+                      width: '25px', height: '25px', borderRadius: '50%',
+                      border: active ? `1px solid ${config.color}` : `1px solid ${config.color}30`,
+                      background: active ? config.cardBg : 'transparent',
+                      color: active ? config.color : '#B09BA8',
+                      fontSize: '8px', cursor: 'pointer',
+                    }}
+                  >
+                    {key}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="text-center">
+            {wordCount > 0 && (
+              <span style={{ fontFamily: 'Georgia, serif', fontSize: '11px', color: '#8C7880', fontStyle: 'italic' }}>
+                {wordCount} {wordCount === 1 ? 'word' : 'words'}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button" onClick={saveEntry} disabled={!note.trim() || saving} className="flex items-center gap-2"
+            style={{
+              height: '36px', padding: '0 18px', borderRadius: '999px', border: 'none',
+              background: note.trim() ? '#2D1A1E' : `${config.color}15`,
+              color: note.trim() ? '#FFFFFF' : '#B09BA8',
+              fontSize: '11px', fontWeight: 500, cursor: note.trim() ? 'pointer' : 'not-allowed',
+            }}
+          >
+            <Save size={13} strokeWidth={1.5} />
+            {saving ? 'Saving…' : saved ? 'Saved' : 'Save'}
+          </button>
         </div>
       </div>
-    </>
+
+    </div>
   )
 }
-

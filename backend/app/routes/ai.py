@@ -11,6 +11,9 @@ from app.models.user import User
 from dotenv import load_dotenv
 
 load_dotenv()
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = "openai/gpt-oss-120b"
 print("GROQ KEY LOADED:", bool(os.getenv("GROQ_API_KEY")))
 
 ai_bp = Blueprint('ai', __name__)
@@ -101,7 +104,7 @@ def chat():
     sends it to Groq with the last 10 messages as context,
     saves Bloom's reply and returns it.
     """
-    user_id = get_jwt_identity()
+    user_id = int(get_jwt_identity())
     data    = request.get_json()
     message = data.get('message', '').strip()
 
@@ -152,10 +155,10 @@ def chat():
                 'Content-Type':  'application/json',
             },
             json={
-                'model':       'qwen/qwen3.6-27b',
+                'model':       GROQ_MODEL,
                 'messages':    messages,
                 'temperature': 0.85,
-                'reasoning_effort': 'none',
+                'reasoning_effort': 'medium',
                 'max_tokens':  300,
             },
             timeout=30,
@@ -200,7 +203,7 @@ def get_history():
     Most recent messages last so the frontend can render them
     in the correct order.
     """
-    user_id  = get_jwt_identity()
+    user_id  = int(get_jwt_identity())
     page     = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 50, type=int)
 
@@ -224,7 +227,7 @@ def clear_history():
     Deletes all chat messages for the user.
     Used when the user taps clear chat in the AI companion.
     """
-    user_id = get_jwt_identity()
+    user_id = int(get_jwt_identity())
     ChatMessage.query.filter_by(user_id=user_id).delete()
     db.session.commit()
     return jsonify({'message': 'Chat history cleared'}), 200

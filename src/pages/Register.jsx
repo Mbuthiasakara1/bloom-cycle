@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { GoogleLogin } from '@react-oauth/google'
 import { useAuth } from '../context/AuthContext'
 
+
 const rules = [
   { label: 'At least 8 characters',           test: p => p.length >= 8 },
   { label: 'One uppercase letter',             test: p => /[A-Z]/.test(p) },
@@ -43,7 +44,7 @@ export default function Register() {
     }
     setLoading(false)
   }
-
+  
   const passwordStrength = rules.filter(r => r.test(form.password)).length
   const strengthColor = passwordStrength <= 2 ? '#C4727A'
     : passwordStrength <= 3 ? '#C49A6C'

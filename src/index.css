@@ -44,3 +44,28 @@ p, span, li, a, button, input, textarea, select {
   font-size: 17px !important;
   line-height: 1.75 !important;
 }
+
+/* ========================================
+   LUCIDE REACT ICON FIX
+   ======================================== */
+
+svg {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+button svg,
+a svg {
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+/* Prevent accidental SVG collapsing */
+.lucide {
+  width: 1em;
+  height: 1em;
+  stroke-width: 1.8;
+  display: block;
+  flex-shrink: 0;
+}
